@@ -51,6 +51,38 @@ export function saveGlobalStocks(stocks) {
   localStorage.setItem('inv_stocks_data', JSON.stringify(stocks));
 }
 
+/**
+ * Reload stocks from Supabase into cache and refresh the sidebar.
+ * Call this after any operation that modifies stock quantities (delete, edit, checkout).
+ */
+export async function loadGlobalStocksFromSupabase(containerId = 'sidebarStocksList') {
+  try {
+    const { data, error } = await supabase
+      .from('stock_items')
+      .select('*')
+      .order('created_at', { ascending: false });
+
+    if (error) { console.warn('loadGlobalStocksFromSupabase error:', error.message); return; }
+
+    if (Array.isArray(data)) {
+      const mapped = data.map(item => ({
+        id: item.id,
+        date: item.date_added || item.created_at,
+        batch: item.batch,
+        name: item.name,
+        stocks: Number(item.quantity) || 0,
+        price: parseFloat(item.unit_price) || 0,
+        createdAt: item.created_at,
+        updatedAt: item.updated_at
+      }));
+      saveGlobalStocks(mapped);
+      renderGlobalSidebarStocks(containerId);
+    }
+  } catch (err) {
+    console.warn('loadGlobalStocksFromSupabase exception:', err);
+  }
+}
+
 export function renderGlobalSidebarStocks(containerId = 'sidebarStocksList', onItemClick = null) {
   const container = document.getElementById(containerId);
   if (!container) return;
@@ -507,6 +539,11 @@ export function setupCheckoutModalEvents(onSuccess = null) {
           }
         } catch (err) {
           console.warn('Supabase credit partial background sync:', err);
+        } finally {
+          await loadGlobalStocksFromSupabase('sidebarStocksList');
+          if (typeof _onCheckoutSuccessCallback === 'function') {
+            _onCheckoutSuccessCallback();
+          }
         }
       })();
       return;
@@ -601,6 +638,11 @@ export function setupCheckoutModalEvents(onSuccess = null) {
         }
       } catch (err) {
         console.warn('Supabase checkout background sync:', err);
+      } finally {
+        await loadGlobalStocksFromSupabase('sidebarStocksList');
+        if (typeof _onCheckoutSuccessCallback === 'function') {
+          _onCheckoutSuccessCallback();
+        }
       }
     })();
   }

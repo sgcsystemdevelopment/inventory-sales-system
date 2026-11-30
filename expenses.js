@@ -293,7 +293,7 @@ const initExpenses = async () => {
         .select('*')
         .order('expense_date', { ascending: false });
 
-      if (!error && Array.isArray(data) && data.length > 0) {
+      if (!error && Array.isArray(data)) {
         const mapped = data.map(item => ({
           id: item.id,
           date: item.expense_date || item.created_at,

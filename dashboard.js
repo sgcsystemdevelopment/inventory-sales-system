@@ -11,8 +11,8 @@ const initDashboard = async () => {
   let salesChart = null;
   let breakdownChart = null;
 
-  // ── DATA PERSISTENCE & SUPABASE SYNC (MATCHING INVENTORY) ─────────────────
-  const STORAGE_KEY = 'inv_stocks_data';
+  // ── DATA (SUPABASE ONLY — no localStorage fallback for display) ───────────
+  const STORAGE_KEY = 'inv_stocks_data'; // only used as a write-through cache for checkout modal UX
 
   let inMemoryStocks = [];
 
@@ -68,7 +68,11 @@ const initDashboard = async () => {
   initTheme();
 
   // ── IMMEDIATELY POPULATE SIDEBAR STOCKS ──────────────────────────────────
-  renderSidebarStocks();
+  // Show loading state, then fetch fresh from Supabase
+  (function showLoadingState() {
+    const container = document.getElementById('sidebarStocksList');
+    if (container) container.innerHTML = '<span class="sidebar-stock-empty">Loading stocks...</span>';
+  })();
   loadStocks();
 
   // ── SIDEBAR TOGGLE ────────────────────────────────────────────────────────
@@ -103,23 +107,14 @@ const initDashboard = async () => {
     return `<div style="font-weight:600;color:var(--text-primary);line-height:1.2;">${dFmt}</div><div style="font-size:0.75rem;color:var(--text-muted);margin-top:2px;"><i class="fa-regular fa-clock" style="font-size:0.68rem;margin-right:3px;"></i>${tFmt}</div>`;
   };
 
-  function getLocalStocks() {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return [];
-    try {
-      const parsed = JSON.parse(raw);
-      return Array.isArray(parsed) ? parsed : [];
-    } catch (e) {
-      return [];
-    }
-  }
-
   function getStocks() {
-    return inMemoryStocks.length ? inMemoryStocks : getLocalStocks();
+    // Always prefer in-memory (loaded from Supabase); fallback to cache only for modal UX
+    return inMemoryStocks;
   }
 
-  function syncLocal(stocks) {
+  function syncCache(stocks) {
     inMemoryStocks = stocks;
+    // Write-through cache so checkout modal can read quantities synchronously
     localStorage.setItem(STORAGE_KEY, JSON.stringify(stocks));
     renderSidebarStocks();
   }
@@ -131,7 +126,7 @@ const initDashboard = async () => {
         .select('*')
         .order('created_at', { ascending: false });
 
-      if (!error && Array.isArray(data) && data.length > 0) {
+      if (!error && Array.isArray(data)) {
         const mapped = data.map(item => ({
           id: item.id,
           date: item.date_added || item.created_at,
@@ -142,15 +137,15 @@ const initDashboard = async () => {
           createdAt: item.created_at,
           updatedAt: item.updated_at
         }));
-        syncLocal(mapped);
+        syncCache(mapped);
         return;
       }
+      if (error) console.warn('loadStocks Supabase error:', error.message);
     } catch (err) {
-      console.warn('Supabase stock fetch fallback:', err);
+      console.warn('loadStocks exception:', err);
     }
-
-    const local = getLocalStocks();
-    syncLocal(local);
+    // Supabase unavailable — keep whatever is cached, but do NOT show stale data in dashboard
+    renderSidebarStocks();
   }
 
   // ── RENDER SIDEBAR STOCKS ────────────────────────────────────────────────
@@ -469,73 +464,28 @@ const initDashboard = async () => {
         idx, all, isCredit, partialAmt, remainingAmt
       } = data;
 
-      // 1. Instant local stock deduction
+      // 1. Optimistic local stock deduction (UI feedback only; Supabase is source of truth)
       if (idx !== -1) {
         all[idx].stocks = Math.max(0, Number(all[idx].stocks) - qty);
         all[idx].updatedAt = new Date().toISOString();
-        syncLocal(all);
+        // Update in-memory and cache for sidebar refresh
+        inMemoryStocks = all;
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(all));
+        renderSidebarStocks();
       }
 
       const nowIso = new Date().toISOString();
       const baseDate = nowIso.slice(0, 10).replace(/-/g, '');
-      let txns = [];
-      try { txns = JSON.parse(localStorage.getItem('inv_transactions') || '[]'); } catch (e) {}
+      // Note: We do NOT write to localStorage inv_transactions.
+      // Supabase is the sole source of truth; dashboard re-fetches after sync.
 
       // Dual recording if partial payment is made for credit
       if (isCredit && partialAmt > 0 && remainingAmt > 0) {
-        const localTxnId1 = Date.now();
         const localRef1 = 'TXN-' + baseDate + '-' + Math.random().toString(36).substring(2, 8).toUpperCase();
         const note1 = (chargeAmt > 0 ? `Credit Sale - Downpayment (Charge: ₱${chargeAmt.toFixed(2)})` : 'Credit Sale - Downpayment') + ` (Paid: ₱${partialAmt.toFixed(2)} of ₱${total.toFixed(2)})` + customerNote;
 
-        const localTxnId2 = localTxnId1 + 5;
         const localRef2 = 'TXN-' + baseDate + '-' + Math.random().toString(36).substring(2, 8).toUpperCase();
         const note2 = 'Credit Sale - Remaining Balance' + ` (Unpaid: ₱${remainingAmt.toFixed(2)} of ₱${total.toFixed(2)})` + customerNote;
-
-        // Remaining balance recorded as UNPAID
-        txns.unshift({
-          id: localTxnId2,
-          ref: localRef2,
-          date: nowIso,
-          productId: checkoutItemId,
-          productName: itemName,
-          batch: checkoutItemBatch,
-          customer: soldToVal,
-          soldTo: soldToVal,
-          qty,
-          unitPrice: price,
-          subtotal: remainingAmt,
-          discount: 0,
-          charge: chargeAmt,
-          total: remainingAmt,
-          type: 'sale',
-          paymentStatus: 'unpaid',
-          payMode: 'credit',
-          notes: note2
-        });
-
-        // Partial payment recorded as PAID
-        txns.unshift({
-          id: localTxnId1,
-          ref: localRef1,
-          date: nowIso,
-          productId: checkoutItemId,
-          productName: itemName,
-          batch: checkoutItemBatch,
-          customer: soldToVal,
-          soldTo: soldToVal,
-          qty,
-          unitPrice: price,
-          subtotal: partialAmt,
-          discount: 0,
-          charge: 0,
-          total: partialAmt,
-          type: 'sale',
-          paymentStatus: 'paid',
-          payMode: 'credit',
-          notes: note1
-        });
-
-        localStorage.setItem('inv_transactions', JSON.stringify(txns));
 
         closeCheckoutModal();
         renderSidebarStocks();
@@ -597,6 +547,8 @@ const initDashboard = async () => {
           } catch (err) {
             console.warn('Supabase credit partial background sync:', err);
           } finally {
+            // Re-fetch stocks and dashboard from Supabase to reflect truth
+            await loadStocks();
             loadDashboard(dateRangeSelect ? dateRangeSelect.value : 'week');
           }
         })();
@@ -612,36 +564,12 @@ const initDashboard = async () => {
             : (chargeAmt > 0 ? `Credit Sale (Charge: ₱${chargeAmt.toFixed(2)})` : 'Credit Sale')) + customerNote
         : (discountAmt > 0 ? `Cash Sale (Discount: ₱${discountAmt.toFixed(2)})` : 'Cash Sale') + customerNote;
 
-      const localTxnId = Date.now();
       const localRef = 'TXN-' + baseDate + '-' + Math.random().toString(36).substring(2, 8).toUpperCase();
-
-      txns.unshift({
-        id: localTxnId,
-        ref: localRef,
-        date: nowIso,
-        productId: checkoutItemId,
-        productName: itemName,
-        batch: checkoutItemBatch,
-        customer: soldToVal,
-        soldTo: soldToVal,
-        qty,
-        unitPrice: price,
-        subtotal,
-        discount: discountAmt,
-        charge: chargeAmt,
-        total,
-        type: 'sale',
-        paymentStatus,
-        payMode: isCredit ? 'credit' : 'cash',
-        notes
-      });
-      localStorage.setItem('inv_transactions', JSON.stringify(txns));
-
       const modeLabel = isCredit ? (isFullPaidCredit ? 'Credit (Paid)' : 'Credit (Unpaid)') : 'Cash';
       closeCheckoutModal();
       renderSidebarStocks();
       showToast(`Checkout done! ${itemName} ×${qty} — ${currency(total)} (${modeLabel})`);
-      loadDashboard(dateRangeSelect ? dateRangeSelect.value : 'week');
+      loadDashboard(dateRangeSelect ? dateRangeSelect.value : 'all');
 
       (async () => {
         try {
@@ -667,16 +595,6 @@ const initDashboard = async () => {
           const [{ data: txn, error: txnErr }] = await Promise.all([txnPromise, stockPromise]);
 
           if (txn && !txnErr) {
-            try {
-              let curTxns = JSON.parse(localStorage.getItem('inv_transactions') || '[]');
-              const tIdx = curTxns.findIndex(t => String(t.id) === String(localTxnId));
-              if (tIdx !== -1) {
-                curTxns[tIdx].supabaseId = txn.id;
-                curTxns[tIdx].ref = txn.reference_no;
-                localStorage.setItem('inv_transactions', JSON.stringify(curTxns));
-              }
-            } catch(e) {}
-
             await supabase.from('transaction_items').insert([{
               transaction_id: txn.id,
               stock_item_id: isStkLocalId ? null : checkoutItemId,
@@ -690,7 +608,9 @@ const initDashboard = async () => {
         } catch (err) {
           console.warn('Supabase checkout background sync:', err);
         } finally {
-          loadDashboard(dateRangeSelect ? dateRangeSelect.value : 'week');
+          // Re-fetch stocks and dashboard from Supabase to reflect truth
+          await loadStocks();
+          loadDashboard(dateRangeSelect ? dateRangeSelect.value : 'all');
         }
       })();
     }
@@ -768,44 +688,38 @@ const initDashboard = async () => {
     });
   }
 
-  // ── FETCH SUPABASE DASHBOARD DATA (AGGREGATED BY ACTUAL TRANSACTION DATES) ───────────────
-  const fetchDashboardData = async (period = 'week') => {
+  // ── FETCH SUPABASE DASHBOARD DATA (STRICTLY FROM DATABASE) ───────────────────
+  const fetchDashboardData = async (period = 'all') => {
     let txns = [];
     let expenses = [];
 
     try {
-      const { data: dbTxns } = await supabase
+      const { data: dbTxns, error: txnErr } = await supabase
         .from('transactions')
-        .select('*')
+        .select('*, transaction_items(*)')
         .order('created_at', { ascending: false });
 
-      if (Array.isArray(dbTxns) && dbTxns.length > 0) {
+      if (txnErr) console.warn('Dashboard transactions fetch error:', txnErr.message);
+      if (Array.isArray(dbTxns)) {
         txns = dbTxns;
       }
     } catch (e) {
-      console.warn('Transactions fetch fallback:', e);
+      console.warn('Transactions fetch exception:', e);
     }
 
     try {
-      const { data: dbExpenses } = await supabase
+      const { data: dbExpenses, error: expErr } = await supabase
         .from('expenses')
-        .select('*');
+        .select('*')
+        .order('expense_date', { ascending: false });
 
-      if (Array.isArray(dbExpenses) && dbExpenses.length > 0) {
+      if (expErr) console.warn('Dashboard expenses fetch error:', expErr.message);
+      if (Array.isArray(dbExpenses)) {
         expenses = dbExpenses;
       }
     } catch (e) {
-      console.warn('Expenses fetch fallback:', e);
+      console.warn('Expenses fetch exception:', e);
     }
-
-    // Filter out any deleted transactions or expenses from persistent registry
-    try {
-      const deletedSet = new Set(JSON.parse(localStorage.getItem('inv_deleted_txns') || '[]').map(String));
-      if (deletedSet.size > 0) {
-        txns = txns.filter(t => !deletedSet.has(String(t.id)) && (!t.reference_no || !deletedSet.has(String(t.reference_no))) && (!t.ref || !deletedSet.has(String(t.ref))));
-        expenses = expenses.filter(e => !deletedSet.has(String(e.id)));
-      }
-    } catch (e) {}
 
     // ── DATE RANGE FILTERING ────────────────────────────────────────────────
     const now = new Date();
@@ -835,7 +749,7 @@ const initDashboard = async () => {
         d.setHours(0, 0, 0, 0);
         return d;
       }
-      return new Date(0);
+      return new Date(0); // 'all' or fallback
     };
 
     const startDate = getStartDate();
@@ -848,11 +762,13 @@ const initDashboard = async () => {
     };
 
     const filteredTxns = txns.filter(t => {
+      if (period === 'all') return true;
       const d = getItemDate(t, 'created_at');
       return d ? d >= startDate : true;
     });
 
     const filteredExpenses = expenses.filter(e => {
+      if (period === 'all') return true;
       const d = getItemDate(e, 'expense_date');
       return d ? d >= startDate : true;
     });
@@ -896,6 +812,12 @@ const initDashboard = async () => {
     const totalExpense = filteredExpenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
     const cashOnHand = totalPaid - totalExpense;
 
+    const unpaidCount = filteredTxns.filter(t => t.payment_status === 'unpaid' || t.payment_status === 'partial').length;
+    const paidCount = filteredTxns.filter(t => t.payment_status === 'paid').length;
+    const discountCount = filteredTxns.filter(t => (Number(t.discount) || 0) > 0).length;
+    const expenseCount = filteredExpenses.length;
+    const salesCount = filteredTxns.length;
+
     // ── MAP TO TABLE TRANSACTIONS ───────────────────────────────────────────
     const mappedTxns = filteredTxns.map(t => {
       let soldTo = t.customer || t.soldTo || '';
@@ -903,11 +825,15 @@ const initDashboard = async () => {
         const m = t.notes.match(/Sold to:\s*([^|]+)/i);
         if (m) soldTo = m[1].trim();
       }
+      const items = Array.isArray(t.transaction_items) ? t.transaction_items : [];
+      const itemDesc = items.map(it => `${it.product_name || 'Item'} ×${it.quantity || 1}`).join(', ');
+      const desc = itemDesc || (t.notes ? t.notes.replace(/\|\s*Sold to:.*$/i, '').trim() : 'Counter Sale');
+
       return {
         type: 'sale',
         ref: t.reference_no || `TXN-${String(t.id).slice(0, 6)}`,
         soldTo: soldTo || '—',
-        description: t.notes ? t.notes.replace(/\|\s*Sold to:.*$/i, '').trim() : 'Counter Sale',
+        description: desc,
         date: t.created_at || t.date || new Date().toISOString(),
         amount: Number(t.total) || 0,
         discount: Number(t.discount) || 0,
@@ -1116,6 +1042,10 @@ const initDashboard = async () => {
       expense: totalExpense,
       discount: totalDiscount,
       cash: cashOnHand,
+      salesCount,
+      unpaidCount,
+      discountCount,
+      expenseCount,
       chartLabels,
       chartPaid,
       chartUnpaid,
@@ -1149,6 +1079,29 @@ const initDashboard = async () => {
     animateCount(els.cash,     data.cash);
     animateCount(els.net,      net);
     animateCount(els.donut,    data.paid + data.unpaid + data.expense + data.discount);
+
+    // Update dynamic trend subtitles with real counts from database
+    const trendPaid = document.getElementById('trend-paid');
+    const trendUnpaid = document.getElementById('trend-unpaid');
+    const trendExpense = document.getElementById('trend-expense');
+    const trendDiscount = document.getElementById('trend-discount');
+
+    if (trendPaid) {
+      const span = trendPaid.querySelector('span');
+      if (span) span.textContent = `${data.salesCount || 0} sales transactions`;
+    }
+    if (trendUnpaid) {
+      const span = trendUnpaid.querySelector('span');
+      if (span) span.textContent = `${data.unpaidCount || 0} pending accounts`;
+    }
+    if (trendExpense) {
+      const span = trendExpense.querySelector('span');
+      if (span) span.textContent = `${data.expenseCount || 0} expense entries`;
+    }
+    if (trendDiscount) {
+      const span = trendDiscount.querySelector('span');
+      if (span) span.textContent = `${data.discountCount || 0} discounted sales`;
+    }
   };
 
   // ── CHARTS ────────────────────────────────────────────────────────────────
@@ -1386,7 +1339,7 @@ const initDashboard = async () => {
   }
 
   // ── LOAD DASHBOARD ────────────────────────────────────────────────────────
-  const loadDashboard = async (period = 'week') => {
+  const loadDashboard = async (period = 'all') => {
     const data = await fetchDashboardData(period);
     updateCards(data);
     allTransactions = data.transactions;
@@ -1435,10 +1388,9 @@ const initDashboard = async () => {
     });
   }
 
-  // ── STARTUP: RENDER SIDEBAR STOCKS IMMEDIATELY THEN LOAD FULL DATA ────────
-  renderSidebarStocks();
-  loadStocks();
-  loadDashboard('week');
+  // ── STARTUP: LOAD FRESH DATA FROM SUPABASE ───────────────────────────────
+  const initPeriod = dateRangeSelect ? dateRangeSelect.value : 'all';
+  loadDashboard(initPeriod);
 
 };
 

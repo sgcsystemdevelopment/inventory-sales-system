@@ -208,7 +208,7 @@ const initInventory = async () => {
         .select('*')
         .order('created_at', { ascending: false });
 
-      if (!error && Array.isArray(data) && data.length > 0) {
+      if (!error && Array.isArray(data)) {
         const mapped = data.map(item => ({
           id: item.id,
           date: item.date_added || item.created_at,
