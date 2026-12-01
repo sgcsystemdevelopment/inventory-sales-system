@@ -136,12 +136,16 @@ export function updateCheckoutSummary() {
 
   if (_payMode === 'credit') {
     const chargeInp = document.getElementById('coChargeInput');
+    const discInp = document.getElementById('coDiscountInput');
     const chargeAmt = Math.max(0, parseFloat(chargeInp ? chargeInp.value : 0) || 0);
-    const total = subtotal + chargeAmt;
+    const rawDisc = Math.max(0, parseFloat(discInp ? discInp.value : 0) || 0);
+    const discountAmt = Math.min(rawDisc, subtotal + chargeAmt);
+    const total = Math.max(0, subtotal + chargeAmt - discountAmt);
 
     if (chargeRow) chargeRow.style.display = 'flex';
-    if (discountRow) discountRow.style.display = 'none';
+    if (discountRow) discountRow.style.display = 'flex';
     if (chargeValEl) chargeValEl.textContent = '+' + currency(chargeAmt);
+    if (discValEl) discValEl.textContent = '-' + currency(discountAmt);
     if (totalLabelEl) totalLabelEl.textContent = 'Total (Credit)';
     if (totalEl) totalEl.textContent = currency(total);
   } else {
@@ -168,7 +172,7 @@ export function setPayMode(mode) {
   if (payModeCash) payModeCash.classList.toggle('active', mode === 'cash');
   if (payModeCredit) payModeCredit.classList.toggle('active', mode === 'credit');
 
-  if (cashSection) cashSection.style.display = mode === 'cash' ? 'block' : 'none';
+  if (cashSection) cashSection.style.display = 'block';
   if (creditSection) creditSection.style.display = mode === 'credit' ? 'block' : 'none';
 
   updateCheckoutSummary();
@@ -325,12 +329,16 @@ export function setupCheckoutModalEvents(onSuccess = null) {
     const cpModal = document.getElementById('creditPartialModal');
     const cpTotal = document.getElementById('cpModalTotalCredit');
     const cpSoldTo = document.getElementById('cpModalSoldTo');
+    const cpDiscInp = document.getElementById('cpDiscountInput');
     const cpInput = document.getElementById('cpPartialPaymentInput');
     const cpPaid = document.getElementById('cpPaidAmount');
     const cpUnpaid = document.getElementById('cpUnpaidAmount');
 
     if (cpTotal) cpTotal.textContent = currency(data.total);
     if (cpSoldTo) cpSoldTo.textContent = data.soldToVal || '—';
+    if (cpDiscInp) {
+      cpDiscInp.value = data.discountAmt > 0 ? data.discountAmt : '';
+    }
     if (cpInput) {
       cpInput.value = '';
       cpInput.max = data.total;
@@ -355,17 +363,25 @@ export function setupCheckoutModalEvents(onSuccess = null) {
 
   function updateCreditPartialCalculation() {
     if (!_pendingCreditCheckout) return;
-    const total = _pendingCreditCheckout.total;
+    const baseTotal = _pendingCreditCheckout.subtotal + (_pendingCreditCheckout.chargeAmt || 0);
+    const cpDiscInp = document.getElementById('cpDiscountInput');
     const cpInput = document.getElementById('cpPartialPaymentInput');
+    const cpTotal = document.getElementById('cpModalTotalCredit');
     const cpPaid = document.getElementById('cpPaidAmount');
     const cpUnpaid = document.getElementById('cpUnpaidAmount');
 
+    const rawDisc = Math.max(0, parseFloat(cpDiscInp ? cpDiscInp.value : 0) || 0);
+    const discountAmt = Math.min(rawDisc, baseTotal);
+    const effectiveTotal = Math.max(0, baseTotal - discountAmt);
+
     let val = parseFloat(cpInput ? cpInput.value : 0) || 0;
     if (val < 0) val = 0;
-    if (val > total) val = total;
+    if (val > effectiveTotal) val = effectiveTotal;
     const paid = val;
-    const unpaid = Math.max(0, total - paid);
+    const unpaid = Math.max(0, effectiveTotal - paid);
 
+    if (cpTotal) cpTotal.textContent = currency(effectiveTotal);
+    if (cpInput) cpInput.max = effectiveTotal;
     if (cpPaid) cpPaid.textContent = currency(paid);
     if (cpUnpaid) cpUnpaid.textContent = currency(unpaid);
   }
@@ -374,8 +390,10 @@ export function setupCheckoutModalEvents(onSuccess = null) {
   const cancelCpBtn = document.getElementById('cancelCreditPartialBtn');
   const closeCpBtn = document.getElementById('closeCreditPartialBtn');
   const cpOverlay = document.getElementById('creditPartialModalOverlay');
+  const cpDiscInp = document.getElementById('cpDiscountInput');
   const cpInput = document.getElementById('cpPartialPaymentInput');
 
+  if (cpDiscInp) cpDiscInp.oninput = updateCreditPartialCalculation;
   if (cpInput) cpInput.oninput = updateCreditPartialCalculation;
   if (cancelCpBtn) cancelCpBtn.onclick = () => closeCreditPartialModal(true);
   if (closeCpBtn) closeCpBtn.onclick = () => closeCreditPartialModal(true);
@@ -385,7 +403,11 @@ export function setupCheckoutModalEvents(onSuccess = null) {
     proceedCpBtn.onclick = () => {
       if (!_pendingCreditCheckout) return;
       const data = _pendingCreditCheckout;
-      const total = data.total;
+      const baseTotal = data.subtotal + (data.chargeAmt || 0);
+      const rawDisc = Math.max(0, parseFloat(cpDiscInp ? cpDiscInp.value : 0) || 0);
+      const discountAmt = Math.min(rawDisc, baseTotal);
+      const total = Math.max(0, baseTotal - discountAmt);
+
       let rawVal = parseFloat(cpInput ? cpInput.value : 0) || 0;
       if (rawVal < 0) rawVal = 0;
       if (rawVal > total) rawVal = total;
@@ -394,6 +416,8 @@ export function setupCheckoutModalEvents(onSuccess = null) {
 
       executeFinalCheckout({
         ...data,
+        discountAmt,
+        total,
         isCredit: true,
         partialAmt,
         remainingAmt
@@ -425,13 +449,14 @@ export function setupCheckoutModalEvents(onSuccess = null) {
     if (isCredit && partialAmt > 0 && remainingAmt > 0) {
       const localTxnId1 = Date.now();
       const localRef1 = 'TXN-' + baseDate + '-' + Math.random().toString(36).substring(2, 8).toUpperCase();
-      const note1 = (chargeAmt > 0 ? `Credit Sale - Downpayment (Charge: ₱${chargeAmt.toFixed(2)})` : 'Credit Sale - Downpayment') + ` (Paid: ₱${partialAmt.toFixed(2)} of ₱${total.toFixed(2)})` + customerNote;
+      const discPart = discountAmt > 0 ? ` (Discount: ₱${discountAmt.toFixed(2)})` : '';
+      const note1 = (chargeAmt > 0 ? `Credit Sale - Downpayment (Charge: ₱${chargeAmt.toFixed(2)})` : 'Credit Sale - Downpayment') + discPart + ` (Paid: ₱${partialAmt.toFixed(2)} of ₱${total.toFixed(2)})` + customerNote;
 
       const localTxnId2 = localTxnId1 + 5;
       const localRef2 = 'TXN-' + baseDate + '-' + Math.random().toString(36).substring(2, 8).toUpperCase();
-      const note2 = 'Credit Sale - Remaining Balance' + ` (Unpaid: ₱${remainingAmt.toFixed(2)} of ₱${total.toFixed(2)})` + customerNote;
+      const note2 = `${itemName} — Credit Sale - Remaining Balance` + ` (Unpaid: ₱${remainingAmt.toFixed(2)} of ₱${total.toFixed(2)})` + customerNote;
 
-      // Remaining balance recorded as UNPAID
+      // Remaining balance recorded as UNPAID (0 stocks out)
       txns.unshift({
         id: localTxnId2,
         ref: localRef2,
@@ -441,7 +466,7 @@ export function setupCheckoutModalEvents(onSuccess = null) {
         batch: checkoutItemBatch,
         customer: soldToVal,
         soldTo: soldToVal,
-        qty,
+        qty: 0,
         unitPrice: price,
         subtotal: remainingAmt,
         discount: 0,
@@ -453,7 +478,7 @@ export function setupCheckoutModalEvents(onSuccess = null) {
         notes: note2
       });
 
-      // Partial payment recorded as PAID
+      // Partial payment recorded as PAID (exact qty stocks out)
       txns.unshift({
         id: localTxnId1,
         ref: localRef1,
@@ -465,8 +490,8 @@ export function setupCheckoutModalEvents(onSuccess = null) {
         soldTo: soldToVal,
         qty,
         unitPrice: price,
-        subtotal: partialAmt,
-        discount: 0,
+        subtotal: partialAmt + discountAmt,
+        discount: discountAmt,
         charge: 0,
         total: partialAmt,
         type: 'sale',
@@ -493,8 +518,8 @@ export function setupCheckoutModalEvents(onSuccess = null) {
             reference_no: localRef1,
             type: 'sale',
             payment_status: 'paid',
-            subtotal: partialAmt,
-            discount: 0,
+            subtotal: partialAmt + discountAmt,
+            discount: discountAmt,
             total: partialAmt,
             notes: note1
           }]).select().single();
@@ -509,34 +534,21 @@ export function setupCheckoutModalEvents(onSuccess = null) {
             notes: note2
           }]).select().single();
 
-          const stockPromise = (!isStkLocalId && idx !== -1)
-            ? supabase.from('stock_items').update({ quantity: allStocks[idx].stocks }).eq('id', checkoutItemId)
-            : Promise.resolve();
-
-          const [{ data: dbTxn1 }, { data: dbTxn2 }] = await Promise.all([txn1Promise, txn2Promise, stockPromise]);
+          const [{ data: dbTxn1 }] = await Promise.all([txn1Promise, txn2Promise]);
 
           if (dbTxn1) {
+            // Exact qty recorded on Paid row; trg_adjust_stock_on_sale deducts `qty` once on insert
             await supabase.from('transaction_items').insert([{
               transaction_id: dbTxn1.id,
-              stock_item_id: null, // Stock already deducted by stockPromise; avoid trigger double-deduct
+              stock_item_id: isStkLocalId ? null : checkoutItemId,
               product_name: itemName + ' (Downpayment)',
               batch: checkoutItemBatch,
-              unit_price: partialAmt,
-              quantity: 1,
-              item_discount: 0
+              unit_price: qty > 0 ? Number((partialAmt / qty).toFixed(2)) : partialAmt,
+              quantity: qty,
+              item_discount: discountAmt
             }]);
           }
-          if (dbTxn2) {
-            await supabase.from('transaction_items').insert([{
-              transaction_id: dbTxn2.id,
-              stock_item_id: null, // Stock already deducted by stockPromise; avoid trigger double-deduct
-              product_name: itemName + ' (Remaining Balance)',
-              batch: checkoutItemBatch,
-              unit_price: remainingAmt,
-              quantity: 1,
-              item_discount: 0
-            }]);
-          }
+          // dbTxn2 (Remaining Balance) has 0 stocks out so combined stocks out = qty + 0 = qty
         } catch (err) {
           console.warn('Supabase credit partial background sync:', err);
         } finally {
@@ -552,10 +564,11 @@ export function setupCheckoutModalEvents(onSuccess = null) {
     // Single transaction
     const isFullPaidCredit = isCredit && partialAmt >= total;
     const paymentStatus = isCredit ? (isFullPaidCredit ? 'paid' : 'unpaid') : 'paid';
+    const discText = discountAmt > 0 ? ` (Discount: ₱${discountAmt.toFixed(2)})` : '';
     const notes = isCredit
       ? (isFullPaidCredit
-          ? 'Credit Sale - Paid in Full'
-          : (chargeAmt > 0 ? `Credit Sale (Charge: ₱${chargeAmt.toFixed(2)})` : 'Credit Sale')) + customerNote
+          ? `Credit Sale - Paid in Full${discText}`
+          : (chargeAmt > 0 ? `Credit Sale (Charge: ₱${chargeAmt.toFixed(2)})${discText}` : `Credit Sale${discText}`)) + customerNote
       : (discountAmt > 0 ? `Cash Sale (Discount: ₱${discountAmt.toFixed(2)})` : 'Cash Sale') + customerNote;
 
     const localTxnId = Date.now();
@@ -663,7 +676,9 @@ export function setupCheckoutModalEvents(onSuccess = null) {
 
       if (isCredit) {
         chargeAmt = Math.max(0, parseFloat(chargeInp ? chargeInp.value : 0) || 0);
-        total = subtotal + chargeAmt;
+        const rawDisc = Math.max(0, parseFloat(discInp ? discInp.value : 0) || 0);
+        discountAmt = Math.min(rawDisc, subtotal + chargeAmt);
+        total = Math.max(0, subtotal + chargeAmt - discountAmt);
       } else {
         const rawDisc = Math.max(0, parseFloat(discInp ? discInp.value : 0) || 0);
         discountAmt = Math.min(rawDisc, subtotal);

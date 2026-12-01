@@ -575,14 +575,18 @@ const initTransactions = async () => {
         ? record.items
         : (record._raw?.transaction_items || []);
       const item = items[0] || {};
+      const hasStockItems = items.length > 0 || Number(record.stocksOut) > 0;
+
+      if (editTxnQtyGroup) editTxnQtyGroup.style.display = hasStockItems ? 'block' : 'none';
+      if (editTxnPriceGroup) editTxnPriceGroup.style.display = hasStockItems ? 'block' : 'none';
 
       editTxnItemId.value = item.id || '';
       editTxnStockId.value = item.stock_item_id || '';
-      const itemQty = Number(item.quantity) || 1;
+      const itemQty = hasStockItems ? (Number(item.quantity) || Number(record.stocksOut) || 1) : 0;
       editTxnOldQty.value = itemQty;
       editTxnQty.value = itemQty;
       editTxnProductName.value = item.product_name || record.description || '';
-      const unitP = item.unit_price != null ? Number(item.unit_price) : (Number(record.amount) / itemQty);
+      const unitP = item.unit_price != null ? Number(item.unit_price) : (itemQty > 0 ? Number(record.amount) / itemQty : Number(record.amount));
       editTxnUnitPrice.value = isNaN(unitP) ? '0.00' : unitP.toFixed(2);
       editTxnDiscount.value = Number(item.item_discount || record._raw?.discount || 0).toFixed(2);
       editTxnTotal.value = Number(record.amount || 0).toFixed(2);
@@ -628,6 +632,7 @@ const initTransactions = async () => {
 
   const recalcSaleTotal = () => {
     if (editTxnType.value !== 'sale') return;
+    if ((parseInt(editTxnOldQty.value) || 0) === 0 && !editTxnItemId.value) return;
     const q = parseFloat(editTxnQty.value) || 0;
     const p = parseFloat(editTxnUnitPrice.value) || 0;
     const d = parseFloat(editTxnDiscount.value) || 0;
@@ -651,14 +656,14 @@ const initTransactions = async () => {
       const notesVal = editTxnNotes.value.trim();
 
       if (type === 'sale') {
-        const newQty = parseInt(editTxnQty.value) || 1;
-        const oldQty = parseInt(editTxnOldQty.value) || 1;
+        const oldQty = parseInt(editTxnOldQty.value) || 0;
+        const newQty = oldQty === 0 && !editTxnItemId.value ? 0 : (parseInt(editTxnQty.value) || 1);
         const unitPrice = parseFloat(editTxnUnitPrice.value) || 0;
         const discountVal = parseFloat(editTxnDiscount.value) || 0;
         const customerVal = editTxnCustomer.value.trim();
         const itemId = editTxnItemId.value;
         const stockId = editTxnStockId.value;
-        const subtotalVal = newQty * unitPrice;
+        const subtotalVal = newQty > 0 ? (newQty * unitPrice) : (totalVal + discountVal);
         const qtyDiff = newQty - oldQty; // e.g. 5 -> 2 = -3 (return 3 to stock)
 
         const customerSuffix = customerVal ? ` | Sold to: ${customerVal}` : '';
@@ -888,13 +893,13 @@ const initTransactions = async () => {
                 restored = true;
               }
             });
-          } else if (record.description) {
+          } else if (record.description && Number(record.stocksOut) > 0) {
             const match = record.description.match(/^(.*?)(?:\s*[×x]\s*(\d+))?$/i);
             if (match) {
               const pName = match[1].trim();
-              const qty = parseInt(match[2]) || 1;
+              const qty = parseInt(match[2]) || Number(record.stocksOut) || 0;
               const sIdx = stocksArr.findIndex(s => s.name && s.name.trim().toLowerCase() === pName.toLowerCase());
-              if (sIdx !== -1) {
+              if (sIdx !== -1 && qty > 0) {
                 stocksArr[sIdx].stocks = Math.max(0, (Number(stocksArr[sIdx].stocks) || 0) + qty);
                 stocksArr[sIdx].updatedAt = new Date().toISOString();
                 restored = true;
@@ -975,13 +980,13 @@ const initTransactions = async () => {
             } catch(e) {}
           }
 
-          // If still empty, parse product name and quantity from description
-          if (itemsToRestore.length === 0 && record.description) {
+          // If still empty, only fallback-parse if stocksOut > 0 (so 0-stock balance rows never restore 1 stock)
+          if (itemsToRestore.length === 0 && record.description && Number(record.stocksOut) > 0) {
             const match = record.description.match(/^(.*?)(?:\s*[×x]\s*(\d+))?$/i);
             if (match) {
               itemsToRestore.push({
                 product_name: match[1].trim(),
-                quantity: parseInt(match[2]) || Number(record.stocksOut) || 1
+                quantity: parseInt(match[2]) || Number(record.stocksOut) || 0
               });
             }
           }
