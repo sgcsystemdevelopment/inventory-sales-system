@@ -986,8 +986,49 @@ const initTransactions = async () => {
             }
           }
 
-          // Restore stock quantity in Supabase for each item
+          // Delete line items first so trg_adjust_stock_on_sale restores stock for linked items once
+          const triggerRestoredIds = new Set();
+          if (txnUUID) {
+            const { data: deletedItems } = await supabase
+              .from('transaction_items')
+              .delete()
+              .eq('transaction_id', txnUUID)
+              .select('id, stock_item_id');
+            if (Array.isArray(deletedItems)) {
+              deletedItems.forEach(di => {
+                if (di.stock_item_id) triggerRestoredIds.add(di.id);
+              });
+            }
+          }
+          if (refVal) {
+            try {
+              const { data: txnsByRef } = await supabase
+                .from('transactions')
+                .select('id')
+                .eq('reference_no', refVal);
+              if (Array.isArray(txnsByRef)) {
+                for (const tr of txnsByRef) {
+                  if (tr.id === txnUUID) continue;
+                  const { data: deletedByRef } = await supabase
+                    .from('transaction_items')
+                    .delete()
+                    .eq('transaction_id', tr.id)
+                    .select('id, stock_item_id');
+                  if (Array.isArray(deletedByRef)) {
+                    deletedByRef.forEach(di => {
+                      if (di.stock_item_id) triggerRestoredIds.add(di.id);
+                    });
+                  }
+                }
+              }
+            } catch(e) {}
+          }
+
+          // Only manually restore stock for items NOT already restored by the DB trigger
           for (const it of itemsToRestore) {
+            if (it.id && triggerRestoredIds.has(it.id)) continue;
+            if (it.stock_item_id && triggerRestoredIds.size > 0) continue;
+
             const qty = Number(it.quantity) || 0;
             if (qty <= 0) continue;
             let stockId = it.stock_item_id && isUUID(it.stock_item_id) ? it.stock_item_id : null;
@@ -1005,11 +1046,12 @@ const initTransactions = async () => {
             }
 
             if (!currentStock && it.product_name) {
+              const cleanProdName = it.product_name.replace(/\s*\((Downpayment|Remaining Balance)\)\s*$/i, '').trim();
               try {
                 const { data: stFound } = await supabase
                   .from('stock_items')
                   .select('id, quantity')
-                  .eq('name', it.product_name)
+                  .eq('name', cleanProdName)
                   .maybeSingle();
                 if (stFound) currentStock = stFound;
               } catch(e) {}
@@ -1028,24 +1070,12 @@ const initTransactions = async () => {
             }
           }
 
-          // Delete line items and transaction from Supabase
+          // Delete parent transaction row(s) from Supabase
           if (txnUUID) {
-            await supabase.from('transaction_items').delete().eq('transaction_id', txnUUID);
             const { error: delErr } = await supabase.from('transactions').delete().eq('id', txnUUID);
             if (delErr) console.warn('Supabase delete transaction error by id:', delErr);
           }
           if (refVal) {
-            try {
-              const { data: txnsByRef } = await supabase
-                .from('transactions')
-                .select('id')
-                .eq('reference_no', refVal);
-              if (Array.isArray(txnsByRef)) {
-                for (const tr of txnsByRef) {
-                  await supabase.from('transaction_items').delete().eq('transaction_id', tr.id);
-                }
-              }
-            } catch(e) {}
             await supabase.from('transactions').delete().eq('reference_no', refVal);
           }
         } else {

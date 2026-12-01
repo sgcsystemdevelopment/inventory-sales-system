@@ -518,7 +518,7 @@ export function setupCheckoutModalEvents(onSuccess = null) {
           if (dbTxn1) {
             await supabase.from('transaction_items').insert([{
               transaction_id: dbTxn1.id,
-              stock_item_id: isStkLocalId ? null : checkoutItemId,
+              stock_item_id: null, // Stock already deducted by stockPromise; avoid trigger double-deduct
               product_name: itemName + ' (Downpayment)',
               batch: checkoutItemBatch,
               unit_price: partialAmt,
@@ -529,7 +529,7 @@ export function setupCheckoutModalEvents(onSuccess = null) {
           if (dbTxn2) {
             await supabase.from('transaction_items').insert([{
               transaction_id: dbTxn2.id,
-              stock_item_id: isStkLocalId ? null : checkoutItemId,
+              stock_item_id: null, // Stock already deducted by stockPromise; avoid trigger double-deduct
               product_name: itemName + ' (Remaining Balance)',
               batch: checkoutItemBatch,
               unit_price: remainingAmt,
@@ -595,7 +595,7 @@ export function setupCheckoutModalEvents(onSuccess = null) {
     (async () => {
       try {
         const isStkLocalId = String(checkoutItemId).startsWith('stk_');
-        const txnPromise = supabase
+        const { data: txn, error: txnErr } = await supabase
           .from('transactions')
           .insert([{
             reference_no: localRef,
@@ -609,12 +609,6 @@ export function setupCheckoutModalEvents(onSuccess = null) {
           .select()
           .single();
 
-        const stockPromise = (!isStkLocalId && idx !== -1)
-          ? supabase.from('stock_items').update({ quantity: allStocks[idx].stocks }).eq('id', checkoutItemId)
-          : Promise.resolve();
-
-        const [{ data: txn, error: txnErr }] = await Promise.all([txnPromise, stockPromise]);
-
         if (txn && !txnErr) {
           try {
             let curTxns = JSON.parse(localStorage.getItem('inv_transactions') || '[]');
@@ -626,6 +620,7 @@ export function setupCheckoutModalEvents(onSuccess = null) {
             }
           } catch(e) {}
 
+          // trg_adjust_stock_on_sale automatically deducts `qty` from stock_items on insert
           await supabase.from('transaction_items').insert([{
             transaction_id: txn.id,
             stock_item_id: isStkLocalId ? null : checkoutItemId,
