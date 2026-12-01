@@ -164,15 +164,16 @@
                 <th>Type</th>
                 <th>Sold To</th>
                 <th>Description</th>
+                <th style="text-align:center;">No. of Stocks Out</th>
                 <th>Date &amp; Time</th>
                 <th style="text-align:right;">Amount</th>
-                <th style="text-align:center;width:95px;">Actions</th>
                 <th>Status</th>
+                <th style="text-align:center;width:95px;">Actions</th>
               </tr>
             </thead>
             <tbody id="txnTableBody">
               <tr class="empty-row">
-                <td colspan="7">
+                <td colspan="8">
                   <div class="empty-state">
                     <i class="fa-solid fa-inbox"></i>
                     <p>Loading transactions...</p>
@@ -185,6 +186,10 @@
 
         <div class="table-pagination">
           <span id="txnTableInfo">Showing 0 of 0 records</span>
+          <div class="txn-subtotal-display txn-subtotal-stocks" id="txnSubtotalStocksContainer">
+            <span class="subtotal-label">Sub Total Stocks:</span>
+            <span class="subtotal-amount" id="txnSubtotalStocksBar">0</span>
+          </div>
           <div class="txn-subtotal-display" id="txnSubtotalContainer">
             <span class="subtotal-label">Sub Total:</span>
             <span class="subtotal-amount" id="txnSubtotalAmount">₱0.00</span>

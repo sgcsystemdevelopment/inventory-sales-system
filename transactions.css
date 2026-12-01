@@ -108,8 +108,12 @@
   font-size: 0.85rem;
   color: var(--text-muted);
   font-weight: 600;
-  margin-left: auto;
   margin-right: 2rem;
+}
+
+.txn-subtotal-stocks {
+  margin-left: auto;
+  margin-right: auto;
 }
 
 .txn-subtotal-display .subtotal-label {
@@ -131,7 +135,8 @@
     flex-wrap: wrap;
     gap: 0.75rem;
   }
-  .txn-subtotal-display {
+  .txn-subtotal-display,
+  .txn-subtotal-stocks {
     margin: 0;
     width: 100%;
     justify-content: space-between;

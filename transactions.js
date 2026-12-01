@@ -30,6 +30,7 @@ const initTransactions = async () => {
   const prevTxnPage     = document.getElementById('prevTxnPage');
   const nextTxnPage     = document.getElementById('nextTxnPage');
   const txnSubtotalAmount = document.getElementById('txnSubtotalAmount');
+  const txnSubtotalStocksBar  = document.getElementById('txnSubtotalStocksBar');
   const txnSearch       = document.getElementById('txnSearch');
   const txnDateFrom     = document.getElementById('txnDateFrom');
   const txnDateTo       = document.getElementById('txnDateTo');
@@ -248,7 +249,16 @@ const initTransactions = async () => {
     let mappedTxns = txns
       .map(t => {
         const items = Array.isArray(t.transaction_items) ? t.transaction_items : [];
-        const itemDesc = items.map(it => `${it.product_name || 'Item'} ×${it.quantity || 1}`).join(', ');
+        const itemDesc = items.map(it => it.product_name || 'Item').join(', ');
+        let stocksOut = items.reduce((sum, it) => sum + (Number(it.quantity) || 0), 0);
+        let desc = itemDesc || (t.notes ? t.notes.replace(/\|\s*Sold to:.*$/i, '').trim() : '') || 'Counter Sale';
+        if (!items.length && desc) {
+          const qtyMatch = desc.match(/\s*[×x]\s*(\d+)/i);
+          if (qtyMatch) {
+            stocksOut = parseInt(qtyMatch[1], 10) || 0;
+            desc = desc.replace(/\s*[×x]\s*\d+/gi, '').trim();
+          }
+        }
         let soldTo = t.customer || t.soldTo || '';
         if (!soldTo && t.notes) {
           const m = t.notes.match(/Sold to:\s*([^|]+)/i);
@@ -259,7 +269,8 @@ const initTransactions = async () => {
           type: 'sale',
           ref: t.reference_no || `TXN-${String(t.id).slice(0, 6).toUpperCase()}`,
           soldTo: soldTo || '—',
-          description: itemDesc || (t.notes ? t.notes.replace(/\|\s*Sold to:.*$/i, '').trim() : '') || 'Counter Sale',
+          description: desc || 'Counter Sale',
+          stocksOut,
           amount: Number(t.total) || 0,
           date: t.created_at || new Date().toISOString(),
           status: t.payment_status || 'paid',
@@ -276,6 +287,7 @@ const initTransactions = async () => {
         ref: `EXP-${String(e.id).slice(0, 6).toUpperCase()}`,
         soldTo: '—',
         description: e.title || e.category || 'Expense',
+        stocksOut: 0,
         amount: Number(e.amount) || 0,
         date: e.created_at || e.expense_date || new Date().toISOString(),
         status: 'recorded',
@@ -388,7 +400,7 @@ const initTransactions = async () => {
     const paged = filtered.slice(start, start + perPage);
 
     if (total === 0) {
-      txnTableBody.innerHTML = `<tr class="empty-row"><td colspan="7">
+      txnTableBody.innerHTML = `<tr class="empty-row"><td colspan="8">
         <div class="empty-state"><i class="fa-solid fa-inbox"></i><p>No transactions found.</p></div>
       </td></tr>`;
       txnTableInfo.textContent = 'Showing 0 records';
@@ -396,18 +408,25 @@ const initTransactions = async () => {
       prevTxnPage.disabled = true;
       nextTxnPage.disabled = true;
       if (txnSubtotalAmount) txnSubtotalAmount.textContent = currency(0);
+      if (txnSubtotalStocksBar) txnSubtotalStocksBar.textContent = '0';
       return;
     }
 
     txnTableBody.innerHTML = paged.map((r, i) => {
       const tb = typeBadgeMap[r.type] || { cls: 'sale', icon: 'fa-circle', label: 'Other' };
       const statusClass = r.status === 'paid' ? 'paid' : r.status === 'unpaid' ? 'unpaid' : r.status === 'recorded' ? 'discount' : 'paid';
+      const stocksDisplay = r.type === 'sale' ? (Number(r.stocksOut) || 0).toLocaleString() : '—';
       return `<tr class="txn-row" data-ref="${r.ref}">
         <td><span class="type-badge ${tb.cls}"><i class="fa-solid ${tb.icon}"></i>${tb.label}</span></td>
         <td style="font-weight:600;color:var(--text-primary);">${r.soldTo || '—'}</td>
         <td style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${r.description || '—'}</td>
+        <td style="text-align:center;font-weight:700;color:var(--text-primary);">${stocksDisplay}</td>
         <td>${formatDate(r.date)}</td>
         <td style="text-align:right;font-weight:700;">${currency(r.amount)}</td>
+        <td><span class="badge ${statusClass}" style="font-size:0.72rem;">
+          <i class="fa-solid fa-circle" style="font-size:0.4rem;"></i>
+          ${(r.status || 'paid').charAt(0).toUpperCase() + (r.status || 'paid').slice(1)}
+        </span></td>
         <td style="text-align:center;">
           <div class="action-btns" onclick="event.stopPropagation()">
             <button type="button" class="btn-icon-action edit btn-txn-edit" data-id="${r.id}" data-ref="${r.ref}" title="Edit">
@@ -418,10 +437,6 @@ const initTransactions = async () => {
             </button>
           </div>
         </td>
-        <td><span class="badge ${statusClass}" style="font-size:0.72rem;">
-          <i class="fa-solid fa-circle" style="font-size:0.4rem;"></i>
-          ${(r.status || 'paid').charAt(0).toUpperCase() + (r.status || 'paid').slice(1)}
-        </span></td>
       </tr>`;
     }).join('');
 
@@ -430,21 +445,28 @@ const initTransactions = async () => {
     prevTxnPage.disabled = currentPage === 1;
     nextTxnPage.disabled = currentPage >= totalPages;
 
-    // Subtotal of current filtered records
+    // Subtotal of current filtered records (amount & stocks out)
     const selectedType = txnTypeFilter ? txnTypeFilter.value : 'all';
     let subtotal = 0;
+    let subtotalStocks = 0;
     if (selectedType === 'expense') {
       subtotal = filtered.reduce((s, r) => s + (Number(r.amount) || 0), 0);
+      subtotalStocks = 0;
     } else if (selectedType === 'sale' || selectedType === 'unpaid' || selectedType === 'paid') {
       subtotal = filtered.reduce((s, r) => s + (Number(r.amount) || 0), 0);
+      subtotalStocks = filtered.filter(r => r.type === 'sale').reduce((s, r) => s + (Number(r.stocksOut) || 0), 0);
     } else {
       const salesSum = filtered.filter(r => r.type === 'sale').reduce((s, r) => s + (Number(r.amount) || 0), 0);
       const expSum = filtered.filter(r => r.type === 'expense').reduce((s, r) => s + (Number(r.amount) || 0), 0);
       subtotal = expSum > 0 ? (salesSum - expSum) : salesSum;
+      subtotalStocks = filtered.filter(r => r.type === 'sale').reduce((s, r) => s + (Number(r.stocksOut) || 0), 0);
     }
     if (txnSubtotalAmount) {
       txnSubtotalAmount.textContent = currency(subtotal);
       txnSubtotalAmount.style.color = subtotal < 0 ? '#ef4444' : '';
+    }
+    if (txnSubtotalStocksBar) {
+      txnSubtotalStocksBar.textContent = subtotalStocks.toLocaleString();
     }
 
     // Row click → detail modal
@@ -495,6 +517,7 @@ const initTransactions = async () => {
       ['Sold To',     record.soldTo || '—'],
       ['Reference',   record.ref],
       ['Description', record.description || '—'],
+      ['No. of Stocks Out', record.type === 'sale' ? (Number(record.stocksOut) || 0).toLocaleString() : '—'],
       ['Date & Time', formatDateTimePlain(record.date)],
       ['Amount',      currency(record.amount)],
       ['Status',      (record.status || '—').charAt(0).toUpperCase() + (record.status || '').slice(1)],
@@ -958,7 +981,7 @@ const initTransactions = async () => {
             if (match) {
               itemsToRestore.push({
                 product_name: match[1].trim(),
-                quantity: parseInt(match[2]) || 1
+                quantity: parseInt(match[2]) || Number(record.stocksOut) || 1
               });
             }
           }
@@ -1060,9 +1083,9 @@ const initTransactions = async () => {
   if (btnExportCsv) {
     btnExportCsv.addEventListener('click', () => {
       const filtered = getFiltered();
-      const header = 'Type,Sold To,Reference,Description,Date & Time,Amount,Status';
+      const header = 'Type,Sold To,Reference,Description,No. of Stocks Out,Date & Time,Amount,Status';
       const rows = filtered.map(r =>
-        `"${r.type}","${(r.soldTo || '').replace(/"/g,'""')}","${r.ref}","${(r.description || '').replace(/"/g,'""')}","${formatDateTimePlain(r.date)}","${r.amount}","${r.status}"`
+        `"${r.type}","${(r.soldTo || '').replace(/"/g,'""')}","${r.ref}","${(r.description || '').replace(/"/g,'""')}","${r.type === 'sale' ? (Number(r.stocksOut) || 0) : 0}","${formatDateTimePlain(r.date)}","${r.amount}","${r.status}"`
       );
       const csv = [header, ...rows].join('\n');
       const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
