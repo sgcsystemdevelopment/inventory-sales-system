@@ -192,7 +192,7 @@ const initSettings = () => {
         bizAddress: document.getElementById('cfgBizAddress').value.trim(),
         timezone: document.getElementById('cfgTimezone').value
       });
-      showToast('Business information saved!');
+      showToast('Business info saved');
     });
   }
 
@@ -204,7 +204,7 @@ const initSettings = () => {
         lowStockThreshold: parseInt(document.getElementById('cfgLowStock').value) || 10,
         batchPrefix: document.getElementById('cfgBatchPrefix').value.trim()
       });
-      showToast('Inventory rules updated!');
+      showToast('Inventory rules saved');
     });
   }
 
@@ -216,7 +216,7 @@ const initSettings = () => {
         defaultDiscount: parseFloat(document.getElementById('cfgDefDiscount').value) || 0,
         taxRate: parseFloat(document.getElementById('cfgTaxRate').value) || 0
       });
-      showToast('Sales & Checkout settings saved!');
+      showToast('Sales settings saved');
     });
   }
 
@@ -232,7 +232,7 @@ const initSettings = () => {
           bank: document.getElementById('payBank').checked
         }
       });
-      showToast('Payment methods saved!');
+      showToast('Payment methods saved');
     });
   }
 
@@ -244,19 +244,19 @@ const initSettings = () => {
       const p1 = document.getElementById('newPassword').value;
       const p2 = document.getElementById('confirmPassword').value;
       if (p1 !== p2) {
-        showToast('Passwords do not match!', 'danger');
+        showToast('Passwords do not match', 'danger');
         return;
       }
       try {
         const { error } = await supabase.auth.updateUser({ password: p1 });
         if (error) {
-          showToast(`Error: ${error.message}`, 'danger');
+          showToast('Failed to update password', 'danger');
         } else {
-          showToast('Password updated successfully!');
+          showToast('Password updated');
           pwChangeForm.reset();
         }
       } catch (err) {
-        showToast('Password changed (local session)', 'success');
+        showToast('Password updated', 'success');
         pwChangeForm.reset();
       }
     });
@@ -281,14 +281,14 @@ const initSettings = () => {
     a.download = filename;
     a.click();
     URL.revokeObjectURL(url);
-    showToast(`${filename} exported!`);
+    showToast('CSV exported');
   }
 
   const btnExportStocks = document.getElementById('btnExportStocks');
   if (btnExportStocks) {
     btnExportStocks.addEventListener('click', async () => {
       const { data: stocks, error } = await supabase.from('stock_items').select('*').order('created_at', { ascending: false });
-      if (error) { showToast('Failed to export stocks: ' + error.message, 'danger'); return; }
+      if (error) { showToast('Failed to export stocks', 'danger'); return; }
       const headers = ['ID', 'Date', 'Batch', 'Name', 'Stocks', 'Unit Price'];
       const rows = (stocks || []).map(s => [s.id, s.date_added || s.created_at, s.batch, s.name, s.quantity, s.unit_price]);
       downloadCsv(`stocks_${new Date().toISOString().slice(0,10)}.csv`, headers, rows);
@@ -299,7 +299,7 @@ const initSettings = () => {
   if (btnExportTxns) {
     btnExportTxns.addEventListener('click', async () => {
       const { data: txns, error } = await supabase.from('transactions').select('*, transaction_items(*)').order('created_at', { ascending: false });
-      if (error) { showToast('Failed to export transactions: ' + error.message, 'danger'); return; }
+      if (error) { showToast('Failed to export transactions', 'danger'); return; }
       const headers = ['ID', 'Reference', 'Date', 'Product', 'Quantity', 'Subtotal', 'Discount', 'Total', 'Status', 'Notes'];
       const rows = (txns || []).map(t => {
         const items = Array.isArray(t.transaction_items) ? t.transaction_items : [];
@@ -315,7 +315,7 @@ const initSettings = () => {
   if (btnExportExpenses) {
     btnExportExpenses.addEventListener('click', async () => {
       const { data: expenses, error } = await supabase.from('expenses').select('*').order('expense_date', { ascending: false });
-      if (error) { showToast('Failed to export expenses: ' + error.message, 'danger'); return; }
+      if (error) { showToast('Failed to export expenses', 'danger'); return; }
       const headers = ['ID', 'Date', 'Category', 'Title', 'Amount', 'Description'];
       const rows = (expenses || []).map(e => [e.id, e.expense_date || e.created_at, e.category, e.title, e.amount, e.description]);
       downloadCsv(`expenses_${new Date().toISOString().slice(0,10)}.csv`, headers, rows);
@@ -333,7 +333,7 @@ const initSettings = () => {
         'inv_expenses_data'
       ];
       keys.forEach(k => localStorage.removeItem(k));
-      showToast('Local storage cache cleared successfully!');
+      showToast('Local cache cleared');
       setTimeout(() => location.reload(), 900);
     });
   }

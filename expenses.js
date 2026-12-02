@@ -290,7 +290,7 @@ const initExpenses = async () => {
 
       if (error) {
         console.warn('Supabase expense fetch error:', error.message);
-        showToast('Failed to load expenses from database: ' + error.message, 'danger');
+        showToast('Failed to load expenses', 'danger');
         return;
       }
 
@@ -310,7 +310,7 @@ const initExpenses = async () => {
       }
     } catch (err) {
       console.warn('Supabase expense fetch exception:', err);
-      showToast('Database connection error loading expenses.', 'danger');
+      showToast('Connection error loading expenses', 'danger');
     }
   }
 
@@ -584,13 +584,13 @@ const initExpenses = async () => {
     const targetId = editExpenseId.value;
 
     if (!dateVal || isNaN(amountVal) || amountVal <= 0 || !categoryVal || !titleVal) {
-      showToast('Please fill in all required fields.', 'danger');
+      showToast('Fill required fields', 'danger');
       return;
     }
 
     if (targetId) {
       // ── EDIT existing expense directly in Supabase ──
-      const { error } = await supabase
+      const { data: updRows, error } = await supabase
         .from('expenses')
         .update({
           expense_date: dateVal,
@@ -599,14 +599,15 @@ const initExpenses = async () => {
           title: titleVal,
           description: descriptionVal
         })
-        .eq('id', targetId);
+        .eq('id', targetId)
+        .select('id');
 
-      if (error) {
-        showToast('Failed to update expense in database: ' + error.message, 'danger');
+      if (error || !updRows || updRows.length === 0) {
+        showToast('Failed to update expense', 'danger');
         return;
       }
 
-      showToast(`Expense "${titleVal}" updated in database!`);
+      showToast('Expense updated');
     } else {
       // ── ADD new expense directly to Supabase ──
       const { error } = await supabase
@@ -621,11 +622,11 @@ const initExpenses = async () => {
         .select();
 
       if (error) {
-        showToast('Failed to add expense to database: ' + error.message, 'danger');
+        showToast('Failed to add expense', 'danger');
         return;
       }
 
-      showToast(`Expense "${titleVal}" added to database!`);
+      showToast('Expense added');
     }
 
     closeExpenseModal();
@@ -716,9 +717,11 @@ const initExpenses = async () => {
       try {
         const isUUID = (val) => typeof val === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val);
         let delError = null;
+        let deletedCount = 0;
         if (isUUID(id)) {
-          const { error } = await supabase.from('expenses').delete().eq('id', id);
+          const { data: delRows, error } = await supabase.from('expenses').delete().eq('id', id).select('id');
           delError = error;
+          if (Array.isArray(delRows)) deletedCount = delRows.length;
         } else {
           const { data: remoteExp } = await supabase
             .from('expenses')
@@ -728,19 +731,21 @@ const initExpenses = async () => {
             .limit(1)
             .maybeSingle();
           if (remoteExp && isUUID(remoteExp.id)) {
-            const { error } = await supabase.from('expenses').delete().eq('id', remoteExp.id);
+            const { data: delRows, error } = await supabase.from('expenses').delete().eq('id', remoteExp.id).select('id');
             delError = error;
+            if (Array.isArray(delRows)) deletedCount = delRows.length;
           }
         }
-        if (delError) {
-          showToast('Failed to delete expense from database: ' + delError.message, 'danger');
+        if (delError || deletedCount === 0) {
+          showToast('Failed to delete expense', 'danger');
+          await loadExpenses();
           return;
         }
-        showToast(`Expense "${found.title}" deleted from database.`, 'success');
+        showToast('Expense deleted', 'success');
         await loadExpenses();
       } catch (err) {
         console.warn('Supabase expense delete error:', err);
-        showToast('Error deleting expense from database.', 'danger');
+        showToast('Failed to delete expense', 'danger');
       }
     }
   };
@@ -768,8 +773,8 @@ const initExpenses = async () => {
 
     if (coPayCash)    coPayCash.addEventListener('click', () => setPayMode('cash'));
     if (coPayCredit)  coPayCredit.addEventListener('click', () => setPayMode('credit'));
-    if (coApplyDisc)    coApplyDisc.addEventListener('click', () => { updateCheckoutSummary(); showToast('Discount applied to summary'); });
-    if (coApplyCharge)  coApplyCharge.addEventListener('click', () => { updateCheckoutSummary(); showToast('Charge added to summary'); });
+    if (coApplyDisc)    coApplyDisc.addEventListener('click', () => { updateCheckoutSummary(); showToast('Discount applied'); });
+    if (coApplyCharge)  coApplyCharge.addEventListener('click', () => { updateCheckoutSummary(); showToast('Charge applied'); });
 
     if (coMinusBtn) {
       coMinusBtn.addEventListener('click', () => {
@@ -987,7 +992,7 @@ const initExpenses = async () => {
 
         closeCheckoutModal();
         renderSidebarStocks();
-        showToast(`Credit checkout done! Paid: ${currencyFmt(partialAmt)} | Unpaid: ${currencyFmt(remainingAmt)}`);
+        showToast(`Credit checkout: Paid ${currencyFmt(partialAmt)} | Unpaid ${currencyFmt(remainingAmt)}`);
 
         // Background sync to Supabase
         (async () => {
@@ -1075,7 +1080,7 @@ const initExpenses = async () => {
       const modeLabel = isCredit ? (isFullPaidCredit ? 'Credit (Paid)' : 'Credit (Unpaid)') : 'Cash';
       closeCheckoutModal();
       renderSidebarStocks();
-      showToast(`Checkout done! ${itemName} ×${qty} — ${currencyFmt(total)} (${modeLabel})`);
+      showToast(`Checkout saved: ${itemName} ×${qty}`);
 
       (async () => {
         try {
@@ -1147,7 +1152,7 @@ const initExpenses = async () => {
         }
         const currentStock = Number(_checkoutItem.stocks) || 0;
         if (qty > currentStock) {
-          showToast(`Cannot checkout ${qty} units. Only ${currentStock} in stock.`, 'danger');
+          showToast(`Only ${currentStock} in stock`, 'danger');
           return;
         }
 

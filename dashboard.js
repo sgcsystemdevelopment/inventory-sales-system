@@ -343,13 +343,13 @@ const initDashboard = async () => {
     if (btnApplyDiscount) {
       btnApplyDiscount.addEventListener('click', () => {
         updateCheckoutSummary();
-        showToast('Discount applied to summary');
+        showToast('Discount applied');
       });
     }
     if (btnApplyCharge) {
       btnApplyCharge.addEventListener('click', () => {
         updateCheckoutSummary();
-        showToast('Additional charge added to summary');
+        showToast('Charge applied');
       });
     }
 
@@ -530,7 +530,7 @@ const initDashboard = async () => {
 
         closeCheckoutModal();
         renderSidebarStocks();
-        showToast(`Credit checkout done! Paid: ${currency(partialAmt)} | Unpaid: ${currency(remainingAmt)}`);
+        showToast(`Credit checkout: Paid ${currency(partialAmt)} | Unpaid ${currency(remainingAmt)}`);
         loadDashboard(dateRangeSelect ? dateRangeSelect.value : 'all');
 
         // Background sync to Supabase
@@ -597,7 +597,7 @@ const initDashboard = async () => {
       const modeLabel = isCredit ? (isFullPaidCredit ? 'Credit (Paid)' : 'Credit (Unpaid)') : 'Cash';
       closeCheckoutModal();
       renderSidebarStocks();
-      showToast(`Checkout done! ${itemName} ×${qty} — ${currency(total)} (${modeLabel})`);
+      showToast(`Checkout saved: ${itemName} ×${qty}`);
       loadDashboard(dateRangeSelect ? dateRangeSelect.value : 'all');
 
       (async () => {
@@ -668,7 +668,7 @@ const initDashboard = async () => {
         // Check stock availability
         const currentStock = Number(_checkoutItem.stocks) || 0;
         if (qty > currentStock) {
-          showToast(`Cannot checkout ${qty} units. Only ${currentStock} in stock.`, true);
+          showToast(`Only ${currentStock} in stock`, true);
           return;
         }
 
@@ -727,14 +727,14 @@ const initDashboard = async () => {
 
       if (txnErr) {
         console.warn('Dashboard transactions fetch error:', txnErr.message);
-        showToast('Failed to fetch sales data from database: ' + txnErr.message, 'danger');
+        showToast('Failed to load sales', 'danger');
       }
       if (Array.isArray(dbTxns)) {
         txns = dbTxns;
       }
     } catch (e) {
       console.warn('Transactions fetch exception:', e);
-      showToast('Database connection error loading sales.', 'danger');
+      showToast('Connection error loading sales', 'danger');
     }
 
     try {
@@ -745,14 +745,14 @@ const initDashboard = async () => {
 
       if (expErr) {
         console.warn('Dashboard expenses fetch error:', expErr.message);
-        showToast('Failed to fetch expenses from database: ' + expErr.message, 'danger');
+        showToast('Failed to load expenses', 'danger');
       }
       if (Array.isArray(dbExpenses)) {
         expenses = dbExpenses;
       }
     } catch (e) {
       console.warn('Expenses fetch exception:', e);
-      showToast('Database connection error loading expenses.', 'danger');
+      showToast('Connection error loading expenses', 'danger');
     }
 
     // ── DATE RANGE FILTERING ────────────────────────────────────────────────

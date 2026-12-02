@@ -10,77 +10,77 @@ import { renderGlobalSidebarStocks, setupCheckoutModalEvents, cleanLocalTxns, lo
 const initTransactions = async () => {
 
   // ── ELEMENT REFS ─────────────────────────────────────────────────────────
-  const themeToggleBtn  = document.getElementById('themeToggleBtn');
-  const themeIcon       = document.getElementById('themeIcon');
-  const sidebarEl       = document.getElementById('sidebar');
-  const menuBtn         = document.getElementById('menuBtn');
+  const themeToggleBtn = document.getElementById('themeToggleBtn');
+  const themeIcon = document.getElementById('themeIcon');
+  const sidebarEl = document.getElementById('sidebar');
+  const menuBtn = document.getElementById('menuBtn');
   const sidebarCloseBtn = document.getElementById('sidebarCloseBtn');
-  const sidebarOverlay  = document.getElementById('sidebarOverlay');
-  const sidebarLogo     = document.getElementById('sidebarLogo');
-  const userAvatar      = document.getElementById('userAvatar');
+  const sidebarOverlay = document.getElementById('sidebarOverlay');
+  const sidebarLogo = document.getElementById('sidebarLogo');
+  const userAvatar = document.getElementById('userAvatar');
 
-  const statTotalTxn    = document.getElementById('statTotalTxn');
-  const statRevenue     = document.getElementById('statRevenue');
-  const statExpenses    = document.getElementById('statExpenses');
-  const statNet         = document.getElementById('statNet');
+  const statTotalTxn = document.getElementById('statTotalTxn');
+  const statRevenue = document.getElementById('statRevenue');
+  const statExpenses = document.getElementById('statExpenses');
+  const statNet = document.getElementById('statNet');
 
-  const txnTableBody    = document.getElementById('txnTableBody');
-  const txnTableInfo    = document.getElementById('txnTableInfo');
-  const txnPageNum      = document.getElementById('txnPageNum');
-  const prevTxnPage     = document.getElementById('prevTxnPage');
-  const nextTxnPage     = document.getElementById('nextTxnPage');
+  const txnTableBody = document.getElementById('txnTableBody');
+  const txnTableInfo = document.getElementById('txnTableInfo');
+  const txnPageNum = document.getElementById('txnPageNum');
+  const prevTxnPage = document.getElementById('prevTxnPage');
+  const nextTxnPage = document.getElementById('nextTxnPage');
   const txnSubtotalAmount = document.getElementById('txnSubtotalAmount');
-  const txnSubtotalStocksBar  = document.getElementById('txnSubtotalStocksBar');
-  const txnSearch       = document.getElementById('txnSearch');
-  const txnDateFrom     = document.getElementById('txnDateFrom');
-  const txnDateTo       = document.getElementById('txnDateTo');
-  const txnTypeFilter   = document.getElementById('txnTypeFilter');
-  const btnExportCsv    = document.getElementById('btnExportCsv');
-  const btnExportPdf    = document.getElementById('btnExportPdf');
+  const txnSubtotalStocksBar = document.getElementById('txnSubtotalStocksBar');
+  const txnSearch = document.getElementById('txnSearch');
+  const txnDateFrom = document.getElementById('txnDateFrom');
+  const txnDateTo = document.getElementById('txnDateTo');
+  const txnTypeFilter = document.getElementById('txnTypeFilter');
+  const btnExportCsv = document.getElementById('btnExportCsv');
+  const btnExportPdf = document.getElementById('btnExportPdf');
 
-  const txnDetailModal  = document.getElementById('txnDetailModal');
-  const txnDetailOverlay= document.getElementById('txnDetailOverlay');
-  const closeTxnDetail  = document.getElementById('closeTxnDetailBtn');
-  const txnDetailTitle  = document.getElementById('txnDetailTitle');
+  const txnDetailModal = document.getElementById('txnDetailModal');
+  const txnDetailOverlay = document.getElementById('txnDetailOverlay');
+  const closeTxnDetail = document.getElementById('closeTxnDetailBtn');
+  const txnDetailTitle = document.getElementById('txnDetailTitle');
   const txnDetailSubtitle = document.getElementById('txnDetailSubtitle');
-  const txnDetailBody   = document.getElementById('txnDetailBody');
+  const txnDetailBody = document.getElementById('txnDetailBody');
 
   // Edit Transaction Modal Elements
-  const editTxnModal       = document.getElementById('editTxnModal');
-  const editTxnModalOverlay= document.getElementById('editTxnModalOverlay');
+  const editTxnModal = document.getElementById('editTxnModal');
+  const editTxnModalOverlay = document.getElementById('editTxnModalOverlay');
   const closeEditTxnModalBtn = document.getElementById('closeEditTxnModalBtn');
-  const cancelEditTxnBtn   = document.getElementById('cancelEditTxnBtn');
-  const editTxnForm        = document.getElementById('editTxnForm');
-  const editTxnModalTitle  = document.getElementById('editTxnModalTitle');
+  const cancelEditTxnBtn = document.getElementById('cancelEditTxnBtn');
+  const editTxnForm = document.getElementById('editTxnForm');
+  const editTxnModalTitle = document.getElementById('editTxnModalTitle');
   const editTxnModalSubtitle = document.getElementById('editTxnModalSubtitle');
-  const editTxnId          = document.getElementById('editTxnId');
-  const editTxnType        = document.getElementById('editTxnType');
-  const editTxnItemId      = document.getElementById('editTxnItemId');
-  const editTxnStockId     = document.getElementById('editTxnStockId');
-  const editTxnOldQty      = document.getElementById('editTxnOldQty');
-  const editTxnRef         = document.getElementById('editTxnRef');
-  const editTxnDate        = document.getElementById('editTxnDate');
-  const editTxnProductGroup= document.getElementById('editTxnProductGroup');
+  const editTxnId = document.getElementById('editTxnId');
+  const editTxnType = document.getElementById('editTxnType');
+  const editTxnItemId = document.getElementById('editTxnItemId');
+  const editTxnStockId = document.getElementById('editTxnStockId');
+  const editTxnOldQty = document.getElementById('editTxnOldQty');
+  const editTxnRef = document.getElementById('editTxnRef');
+  const editTxnDate = document.getElementById('editTxnDate');
+  const editTxnProductGroup = document.getElementById('editTxnProductGroup');
   const editTxnProductName = document.getElementById('editTxnProductName');
-  const editTxnProductLabel= document.getElementById('editTxnProductLabel');
+  const editTxnProductLabel = document.getElementById('editTxnProductLabel');
   const editTxnProductIcon = document.getElementById('editTxnProductIcon');
-  const editTxnQtyGroup    = document.getElementById('editTxnQtyGroup');
-  const editTxnQty         = document.getElementById('editTxnQty');
-  const editTxnPriceGroup  = document.getElementById('editTxnPriceGroup');
-  const editTxnUnitPrice   = document.getElementById('editTxnUnitPrice');
+  const editTxnQtyGroup = document.getElementById('editTxnQtyGroup');
+  const editTxnQty = document.getElementById('editTxnQty');
+  const editTxnPriceGroup = document.getElementById('editTxnPriceGroup');
+  const editTxnUnitPrice = document.getElementById('editTxnUnitPrice');
   const editTxnDiscountGroup = document.getElementById('editTxnDiscountGroup');
-  const editTxnDiscount    = document.getElementById('editTxnDiscount');
-  const editTxnTotalGroup  = document.getElementById('editTxnTotalGroup');
-  const editTxnTotal       = document.getElementById('editTxnTotal');
-  const editTxnStatus      = document.getElementById('editTxnStatus');
+  const editTxnDiscount = document.getElementById('editTxnDiscount');
+  const editTxnTotalGroup = document.getElementById('editTxnTotalGroup');
+  const editTxnTotal = document.getElementById('editTxnTotal');
+  const editTxnStatus = document.getElementById('editTxnStatus');
   const editTxnSoldToGroup = document.getElementById('editTxnSoldToGroup');
-  const editTxnCustomer    = document.getElementById('editTxnCustomer');
-  const editTxnNotes       = document.getElementById('editTxnNotes');
-  const saveEditTxnBtn     = document.getElementById('saveEditTxnBtn');
+  const editTxnCustomer = document.getElementById('editTxnCustomer');
+  const editTxnNotes = document.getElementById('editTxnNotes');
+  const saveEditTxnBtn = document.getElementById('saveEditTxnBtn');
 
-  const toastNotice     = document.getElementById('toastNotice');
-  const toastIcon       = document.getElementById('toastIcon');
-  const toastMsg        = document.getElementById('toastMsg');
+  const toastNotice = document.getElementById('toastNotice');
+  const toastIcon = document.getElementById('toastIcon');
+  const toastMsg = document.getElementById('toastMsg');
 
   // ── THEME ─────────────────────────────────────────────────────────────────
   const initTheme = () => {
@@ -114,7 +114,7 @@ const initTransactions = async () => {
     document.body.style.overflow = 'hidden';
   });
   if (sidebarCloseBtn) sidebarCloseBtn.addEventListener('click', closeSidebar);
-  if (sidebarOverlay)  sidebarOverlay.addEventListener('click', closeSidebar);
+  if (sidebarOverlay) sidebarOverlay.addEventListener('click', closeSidebar);
 
   // ── USER SESSION ──────────────────────────────────────────────────────────
   const sessionData = sessionStorage.getItem('inv_current_user');
@@ -122,7 +122,7 @@ const initTransactions = async () => {
     try {
       const user = JSON.parse(sessionData);
       if (user.username) userAvatar.title = `${user.username} (${user.roleName || user.role})`;
-    } catch (e) {}
+    } catch (e) { }
   }
   const logoutBtn = document.getElementById('logoutBtn');
   if (logoutBtn) {
@@ -190,7 +190,7 @@ const initTransactions = async () => {
 
   async function loadAllTransactions() {
     // Clear any legacy local deleted-registry so UI strictly reflects Supabase truth
-    try { localStorage.removeItem('inv_deleted_txns'); } catch(e) {}
+    try { localStorage.removeItem('inv_deleted_txns'); } catch (e) { }
 
     let txns = [], expenses = [];
 
@@ -201,13 +201,13 @@ const initTransactions = async () => {
         .order('created_at', { ascending: false });
       if (error) {
         console.warn('Txn fetch error:', error.message);
-        showToast('Failed to fetch transactions from database: ' + error.message, 'danger');
+        showToast('Failed to load transactions', 'danger');
       } else if (Array.isArray(data)) {
         txns = data;
       }
-    } catch(e) {
+    } catch (e) {
       console.warn('Txn fetch exception:', e);
-      showToast('Database connection error loading transactions.', 'danger');
+      showToast('Connection error loading transactions', 'danger');
     }
 
     try {
@@ -217,13 +217,13 @@ const initTransactions = async () => {
         .order('expense_date', { ascending: false });
       if (error) {
         console.warn('Expense fetch error:', error.message);
-        showToast('Failed to fetch expenses from database: ' + error.message, 'danger');
+        showToast('Failed to load expenses', 'danger');
       } else if (Array.isArray(data)) {
         expenses = data;
       }
-    } catch(e) {
+    } catch (e) {
       console.warn('Expense fetch exception:', e);
-      showToast('Database connection error loading expenses.', 'danger');
+      showToast('Connection error loading expenses', 'danger');
     }
 
     let mappedTxns = txns.map(t => {
@@ -288,11 +288,11 @@ const initTransactions = async () => {
   }
 
   function updateSummaryCards() {
-    const salesTotal   = allRecords.filter(r => r.type === 'sale').reduce((s, r) => s + r.amount, 0);
-    const expTotal     = allRecords.filter(r => r.type === 'expense').reduce((s, r) => s + r.amount, 0);
-    const net          = salesTotal - expTotal;
+    const salesTotal = allRecords.filter(r => r.type === 'sale').reduce((s, r) => s + r.amount, 0);
+    const expTotal = allRecords.filter(r => r.type === 'expense').reduce((s, r) => s + r.amount, 0);
+    const net = salesTotal - expTotal;
     if (statTotalTxn) statTotalTxn.textContent = allRecords.length.toLocaleString();
-    if (statRevenue)  statRevenue.textContent  = currency(salesTotal);
+    if (statRevenue) statRevenue.textContent = currency(salesTotal);
     if (statExpenses) statExpenses.textContent = currency(expTotal);
     if (statNet) {
       statNet.textContent = currency(net);
@@ -305,10 +305,10 @@ const initTransactions = async () => {
   const perPage = 15;
 
   function getFiltered() {
-    const q    = txnSearch    ? txnSearch.value.trim().toLowerCase()    : '';
-    const from = txnDateFrom  ? txnDateFrom.value  : '';
-    const to   = txnDateTo    ? txnDateTo.value    : '';
-    const type = txnTypeFilter? txnTypeFilter.value : 'all';
+    const q = txnSearch ? txnSearch.value.trim().toLowerCase() : '';
+    const from = txnDateFrom ? txnDateFrom.value : '';
+    const to = txnDateTo ? txnDateTo.value : '';
+    const type = txnTypeFilter ? txnTypeFilter.value : 'all';
 
     return allRecords.filter(r => {
       if (type !== 'all') {
@@ -322,7 +322,7 @@ const initTransactions = async () => {
       }
       const recYMD = r.date ? r.date.slice(0, 10) : '';
       if (from && recYMD < from) return false;
-      if (to   && recYMD > to)   return false;
+      if (to && recYMD > to) return false;
       if (q) {
         const hay = `${r.ref} ${r.soldTo || ''} ${r.description} ${r.status}`.toLowerCase();
         if (!hay.includes(q)) return false;
@@ -333,7 +333,7 @@ const initTransactions = async () => {
 
   // ── RENDER TABLE ──────────────────────────────────────────────────────────
   const typeBadgeMap = {
-    sale:    { cls: 'sale',    icon: 'fa-shopping-cart',       label: 'Sale' },
+    sale: { cls: 'sale', icon: 'fa-shopping-cart', label: 'Sale' },
     expense: { cls: 'expense', icon: 'fa-file-invoice-dollar', label: 'Expense' },
   };
 
@@ -447,10 +447,10 @@ const initTransactions = async () => {
 
   if (prevTxnPage) prevTxnPage.addEventListener('click', () => { if (currentPage > 1) { currentPage--; renderTable(); } });
   if (nextTxnPage) nextTxnPage.addEventListener('click', () => { currentPage++; renderTable(); });
-  if (txnSearch)       txnSearch.addEventListener('input', () => { currentPage = 1; renderTable(); });
-  if (txnDateFrom)     txnDateFrom.addEventListener('change', () => { currentPage = 1; renderTable(); });
-  if (txnDateTo)       txnDateTo.addEventListener('change', () => { currentPage = 1; renderTable(); });
-  if (txnTypeFilter)   txnTypeFilter.addEventListener('change', () => { currentPage = 1; renderTable(); });
+  if (txnSearch) txnSearch.addEventListener('input', () => { currentPage = 1; renderTable(); });
+  if (txnDateFrom) txnDateFrom.addEventListener('change', () => { currentPage = 1; renderTable(); });
+  if (txnDateTo) txnDateTo.addEventListener('change', () => { currentPage = 1; renderTable(); });
+  if (txnTypeFilter) txnTypeFilter.addEventListener('change', () => { currentPage = 1; renderTable(); });
 
   // ── DETAIL MODAL ──────────────────────────────────────────────────────────
   function openDetailModal(record) {
@@ -459,19 +459,19 @@ const initTransactions = async () => {
     txnDetailSubtitle.textContent = `Reference: ${record.ref}`;
 
     const rows = [
-      ['Type',        record.type === 'expense' ? 'Expense' : 'Sale'],
-      ['Sold To',     record.soldTo || '—'],
-      ['Reference',   record.ref],
+      ['Type', record.type === 'expense' ? 'Expense' : 'Sale'],
+      ['Sold To', record.soldTo || '—'],
+      ['Reference', record.ref],
       ['Description', record.description || '—'],
       ['No. of Stocks Out', record.type === 'sale' ? (Number(record.stocksOut) || 0).toLocaleString() : '—'],
       ['Date & Time', formatDateTimePlain(record.date)],
-      ['Amount',      currency(record.amount)],
-      ['Status',      (record.status || '—').charAt(0).toUpperCase() + (record.status || '').slice(1)],
+      ['Amount', currency(record.amount)],
+      ['Status', (record.status || '—').charAt(0).toUpperCase() + (record.status || '').slice(1)],
     ];
     if (record.type === 'sale' && record._raw) {
       if (record._raw.discount > 0) rows.push(['Discount', currency(record._raw.discount)]);
-      if (record._raw.subtotal)     rows.push(['Subtotal', currency(record._raw.subtotal)]);
-      if (record._raw.notes)        rows.push(['Notes',    record._raw.notes]);
+      if (record._raw.subtotal) rows.push(['Subtotal', currency(record._raw.subtotal)]);
+      if (record._raw.notes) rows.push(['Notes', record._raw.notes]);
     }
     if (record.type === 'expense' && record._raw) {
       if (record._raw.category) rows.push(['Category', record._raw.category]);
@@ -489,7 +489,7 @@ const initTransactions = async () => {
     txnDetailModal.classList.remove('active');
   }
 
-  if (closeTxnDetail)   closeTxnDetail.addEventListener('click', closeDetailModal);
+  if (closeTxnDetail) closeTxnDetail.addEventListener('click', closeDetailModal);
   if (txnDetailOverlay) txnDetailOverlay.addEventListener('click', closeDetailModal);
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
@@ -573,8 +573,8 @@ const initTransactions = async () => {
   }
 
   if (closeEditTxnModalBtn) closeEditTxnModalBtn.addEventListener('click', closeEditModal);
-  if (cancelEditTxnBtn)     cancelEditTxnBtn.addEventListener('click', closeEditModal);
-  if (editTxnModalOverlay)  editTxnModalOverlay.addEventListener('click', closeEditModal);
+  if (cancelEditTxnBtn) cancelEditTxnBtn.addEventListener('click', closeEditModal);
+  if (editTxnModalOverlay) editTxnModalOverlay.addEventListener('click', closeEditModal);
 
   const recalcSaleTotal = () => {
     if (editTxnType.value !== 'sale') return;
@@ -619,30 +619,30 @@ const initTransactions = async () => {
         if (qtyDiff !== 0 && stockId) {
           const { data: stItem, error: stFetchErr } = await supabase.from('stock_items').select('quantity').eq('id', stockId).single();
           if (stFetchErr) {
-            showToast('Failed to verify stock in database: ' + stFetchErr.message, 'danger');
+            showToast('Failed to verify stock', 'danger');
             return;
           }
           if (stItem) {
             const updatedQuantity = Math.max(0, (Number(stItem.quantity) || 0) - qtyDiff);
             const { error: stUpdErr } = await supabase.from('stock_items').update({ quantity: updatedQuantity }).eq('id', stockId);
             if (stUpdErr) {
-              showToast('Failed to update stock in database: ' + stUpdErr.message, 'danger');
+              showToast('Failed to update stock', 'danger');
               return;
             }
           }
         }
 
         // 2. Update Supabase transactions & transaction_items
-        const { error: txnUpdErr } = await supabase.from('transactions').update({
+        const { data: updatedTxnRows, error: txnUpdErr } = await supabase.from('transactions').update({
           subtotal: subtotalVal,
           discount: discountVal,
           total: totalVal,
           payment_status: statusVal,
           notes: finalNotes
-        }).eq('id', id);
+        }).eq('id', id).select('id');
 
-        if (txnUpdErr) {
-          showToast('Failed to update transaction in database: ' + txnUpdErr.message, 'danger');
+        if (txnUpdErr || !updatedTxnRows || updatedTxnRows.length === 0) {
+          showToast('Failed to update transaction', 'danger');
           return;
         }
 
@@ -659,22 +659,22 @@ const initTransactions = async () => {
         }
 
         await loadGlobalStocksFromSupabase('sidebarStocksList');
-        showToast('Checkout transaction updated in database!', 'success');
+        showToast('Transaction updated', 'success');
       } else {
         // Expense edit
-        const { error: expUpdErr } = await supabase.from('expenses').update({
+        const { data: updatedExpRows, error: expUpdErr } = await supabase.from('expenses').update({
           title: prodName,
           amount: totalVal,
           expense_date: dateVal,
           description: notesVal
-        }).eq('id', id);
+        }).eq('id', id).select('id');
 
-        if (expUpdErr) {
-          showToast('Failed to update expense in database: ' + expUpdErr.message, 'danger');
+        if (expUpdErr || !updatedExpRows || updatedExpRows.length === 0) {
+          showToast('Failed to update expense', 'danger');
           return;
         }
 
-        showToast('Expense updated in database!', 'success');
+        showToast('Expense updated', 'success');
       }
 
       closeEditModal();
@@ -810,7 +810,7 @@ const initTransactions = async () => {
             .eq('transaction_id', txnUUID)
             .select('id, stock_item_id');
           if (delItemsErr) {
-            showToast('Failed to delete transaction items in database: ' + delItemsErr.message, 'danger');
+            showToast('Failed to delete transaction items', 'danger');
             return;
           }
           if (Array.isArray(deletedItems)) {
@@ -833,7 +833,7 @@ const initTransactions = async () => {
                 .eq('transaction_id', tr.id)
                 .select('id, stock_item_id');
               if (delRefItemsErr) {
-                showToast('Failed to delete linked items in database: ' + delRefItemsErr.message, 'danger');
+                showToast('Failed to delete linked items', 'danger');
                 return;
               }
               if (Array.isArray(deletedByRef)) {
@@ -883,23 +883,49 @@ const initTransactions = async () => {
           }
         }
 
-        // Delete parent transaction row(s) from Supabase
+        // Delete parent transaction row(s) from Supabase and verify rows actually deleted
+        let deletedParentCount = 0;
         if (txnUUID) {
-          const { error: delErr } = await supabase.from('transactions').delete().eq('id', txnUUID);
+          const { data: delRows, error: delErr } = await supabase
+            .from('transactions')
+            .delete()
+            .eq('id', txnUUID)
+            .select('id');
           if (delErr) {
-            showToast('Failed to delete transaction in database: ' + delErr.message, 'danger');
+            showToast('Failed to delete transaction', 'danger');
             return;
           }
+          if (Array.isArray(delRows)) deletedParentCount += delRows.length;
         }
         if (refVal) {
-          const { error: delRefErr } = await supabase.from('transactions').delete().eq('reference_no', refVal);
+          const { data: delRefRows, error: delRefErr } = await supabase
+            .from('transactions')
+            .delete()
+            .eq('reference_no', refVal)
+            .select('id');
           if (delRefErr) {
-            showToast('Failed to delete transaction by reference: ' + delRefErr.message, 'danger');
+            showToast('Failed to delete transaction', 'danger');
             return;
           }
+          if (Array.isArray(delRefRows)) deletedParentCount += delRefRows.length;
         }
 
-        showToast('Checkout deleted from database and stock restored!', 'success');
+        if (deletedParentCount === 0) {
+          showToast('Delete blocked by database policy', 'danger');
+          await loadGlobalStocksFromSupabase('sidebarStocksList');
+          await loadAllTransactions();
+          return;
+        }
+
+        allRecords = allRecords.filter(r =>
+          String(r.id) !== String(record.id) &&
+          (!txnUUID || String(r.id) !== String(txnUUID)) &&
+          (!refVal || r.ref !== refVal)
+        );
+        updateSummaryCards();
+        renderTable();
+
+        showToast('Transaction deleted & stock restored', 'success');
       } else {
         // Expense delete in Supabase
         let expUUID = isUUID(targetId) ? targetId : null;
@@ -915,17 +941,30 @@ const initTransactions = async () => {
           }
         }
         if (expUUID) {
-          const { error: expErr } = await supabase.from('expenses').delete().eq('id', expUUID);
+          const { data: delExpRows, error: expErr } = await supabase
+            .from('expenses')
+            .delete()
+            .eq('id', expUUID)
+            .select('id');
           if (expErr) {
-            showToast('Failed to delete expense in database: ' + expErr.message, 'danger');
+            showToast('Failed to delete expense', 'danger');
+            return;
+          }
+          if (!delExpRows || delExpRows.length === 0) {
+            showToast('Delete blocked by database policy', 'danger');
+            await loadAllTransactions();
             return;
           }
         } else {
-          showToast('Could not locate expense ID in database.', 'danger');
+          showToast('Expense not found', 'danger');
           return;
         }
 
-        showToast('Expense deleted from database!', 'success');
+        allRecords = allRecords.filter(r => String(r.id) !== String(record.id) && (!expUUID || String(r.id) !== String(expUUID)));
+        updateSummaryCards();
+        renderTable();
+
+        showToast('Expense deleted', 'success');
       }
 
       // 2. Refresh live data strictly from Supabase
@@ -933,7 +972,7 @@ const initTransactions = async () => {
       await loadAllTransactions();
     } catch (e) {
       console.warn('Supabase delete error:', e);
-      showToast('Error deleting record from database.', 'danger');
+      showToast('Failed to delete record', 'danger');
     }
   }
 
@@ -943,17 +982,17 @@ const initTransactions = async () => {
       const filtered = getFiltered();
       const header = 'Type,Sold To,Reference,Description,No. of Stocks Out,Date & Time,Amount,Status';
       const rows = filtered.map(r =>
-        `"${r.type}","${(r.soldTo || '').replace(/"/g,'""')}","${r.ref}","${(r.description || '').replace(/"/g,'""')}","${r.type === 'sale' ? (Number(r.stocksOut) || 0) : 0}","${formatDateTimePlain(r.date)}","${r.amount}","${r.status}"`
+        `"${r.type}","${(r.soldTo || '').replace(/"/g, '""')}","${r.ref}","${(r.description || '').replace(/"/g, '""')}","${r.type === 'sale' ? (Number(r.stocksOut) || 0) : 0}","${formatDateTimePlain(r.date)}","${r.amount}","${r.status}"`
       );
       const csv = [header, ...rows].join('\n');
       const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `transactions_${new Date().toISOString().slice(0,10)}.csv`;
+      a.download = `transactions_${new Date().toISOString().slice(0, 10)}.csv`;
       a.click();
       URL.revokeObjectURL(url);
-      showToast('CSV exported successfully!');
+      showToast('CSV exported');
     });
   }
 

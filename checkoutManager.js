@@ -284,13 +284,13 @@ export function setupCheckoutModalEvents(onSuccess = null) {
   if (btnApplyDiscount) {
     btnApplyDiscount.onclick = () => {
       updateCheckoutSummary();
-      showGlobalToast('Discount applied to summary');
+      showGlobalToast('Discount applied');
     };
   }
   if (btnApplyCharge) {
     btnApplyCharge.onclick = () => {
       updateCheckoutSummary();
-      showGlobalToast('Additional charge added to summary');
+      showGlobalToast('Charge applied');
     };
   }
 
@@ -512,7 +512,7 @@ export function setupCheckoutModalEvents(onSuccess = null) {
 
       closeGlobalCheckoutModal();
       renderGlobalSidebarStocks();
-      showGlobalToast(`Credit checkout done! Paid: ${currency(partialAmt)} | Unpaid: ${currency(remainingAmt)}`);
+      showGlobalToast(`Credit checkout: Paid ${currency(partialAmt)} | Unpaid ${currency(remainingAmt)}`);
 
       if (typeof _onCheckoutSuccessCallback === 'function') {
         _onCheckoutSuccessCallback();
@@ -607,7 +607,7 @@ export function setupCheckoutModalEvents(onSuccess = null) {
     const modeLabel = isCredit ? (isFullPaidCredit ? 'Credit (Paid)' : 'Credit (Unpaid)') : 'Cash';
     closeGlobalCheckoutModal();
     renderGlobalSidebarStocks();
-    showGlobalToast(`Checkout done! ${itemName} ×${qty} — ${currency(total)} (${modeLabel})`);
+    showGlobalToast(`Checkout saved: ${itemName} ×${qty}`);
 
     if (typeof _onCheckoutSuccessCallback === 'function') {
       _onCheckoutSuccessCallback();
@@ -695,7 +695,7 @@ export function setupCheckoutModalEvents(onSuccess = null) {
 
       const currentStock = Number(_checkoutItem.stocks) || 0;
       if (qty > currentStock) {
-        showGlobalToast(`Cannot checkout ${qty} units. Only ${currentStock} in stock.`, true);
+        showGlobalToast(`Only ${currentStock} in stock`, true);
         _isCheckingOut = false;
         return;
       }

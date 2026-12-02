@@ -147,7 +147,7 @@ const initUsers = async () => {
 
       if (error) {
         console.warn('Profiles fetch error:', error.message);
-        showToast('Failed to fetch users from database: ' + error.message, 'danger');
+        showToast('Failed to load users', 'danger');
         return;
       }
       if (Array.isArray(data)) {
@@ -155,7 +155,7 @@ const initUsers = async () => {
       }
     } catch (e) {
       console.warn('Profiles fetch exception:', e);
-      showToast('Database connection error loading users.', 'danger');
+      showToast('Connection error loading users', 'danger');
     }
     updateSummaryCards();
     renderTable();
@@ -309,7 +309,7 @@ const initUsers = async () => {
     const is_active = userIsActive.checked;
 
     if (!username || !full_name || !role) {
-      showToast('Please fill all required fields.', 'danger');
+      showToast('Fill required fields', 'danger');
       return;
     }
 
@@ -319,24 +319,24 @@ const initUsers = async () => {
       if (target && target.role === 'admin' && target.is_active) {
         const otherAdmins = usersList.filter(u => String(u.id) !== String(id) && u.role === 'admin' && u.is_active);
         if (otherAdmins.length === 0 && (!is_active || role !== 'admin')) {
-          showToast('Cannot deactivate or reassign the sole remaining active Admin!', 'danger');
+          showToast('Cannot deactivate sole Admin', 'danger');
           return;
         }
       }
 
       const { error } = await supabase.from('profiles').update({ username, full_name, role, is_active }).eq('id', id);
       if (error) {
-        showToast('Failed to update user in database: ' + error.message, 'danger');
+        showToast('Failed to update user', 'danger');
         return;
       }
-      showToast(`User ${username} updated in database!`);
+      showToast('User updated');
     } else {
       const { error } = await supabase.from('profiles').insert([{ username, full_name, role, is_active }]).select();
       if (error) {
-        showToast('Failed to add user in database: ' + error.message, 'danger');
+        showToast('Failed to add user', 'danger');
         return;
       }
-      showToast(`User ${username} added to database!`);
+      showToast('User added');
     }
 
     closeUserModal();
@@ -356,7 +356,7 @@ const initUsers = async () => {
     if (user.role === 'admin' && user.is_active) {
       const activeAdmins = usersList.filter(u => u.role === 'admin' && u.is_active);
       if (activeAdmins.length <= 1) {
-        showToast('Operation rejected: Cannot deactivate the sole active Admin!', 'danger');
+        showToast('Cannot deactivate sole Admin', 'danger');
         return;
       }
     }
@@ -364,10 +364,10 @@ const initUsers = async () => {
     const nextState = !user.is_active;
     const { error } = await supabase.from('profiles').update({ is_active: nextState }).eq('id', id);
     if (error) {
-      showToast('Failed to update user status in database: ' + error.message, 'danger');
+      showToast('Failed to update user status', 'danger');
       return;
     }
-    showToast(`User ${user.username} is now ${nextState ? 'Active' : 'Inactive'}.`);
+    showToast(`User ${nextState ? 'activated' : 'deactivated'}`);
     await loadUsers();
   };
 
@@ -395,7 +395,7 @@ const initUsers = async () => {
   if (confirmPwResetBtn) {
     confirmPwResetBtn.addEventListener('click', async () => {
       if (!targetResetUser) return;
-      showToast(`Password reset link dispatched for ${targetResetUser.username}!`);
+      showToast('Password reset link sent');
       closePwReset();
     });
   }
