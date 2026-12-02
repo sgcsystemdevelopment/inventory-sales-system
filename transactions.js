@@ -801,70 +801,102 @@ const initTransactions = async () => {
           }
         }
 
-        // Delete line items first so trg_adjust_stock_on_sale restores stock for linked items once
+        // Snapshot whether any items were linked to stock_items (restored automatically by trg_adjust_stock_on_sale)
+        const deleteParentTransactions = async () => {
+          let count = 0;
+          if (txnUUID) {
+            const { data: delRows, error: delErr } = await supabase
+              .from('transactions')
+              .delete()
+              .eq('id', txnUUID)
+              .select('id');
+            if (delErr) return { count, error: delErr };
+            if (Array.isArray(delRows)) count += delRows.length;
+          }
+          if (refVal) {
+            const { data: delRefRows, error: delRefErr } = await supabase
+              .from('transactions')
+              .delete()
+              .eq('reference_no', refVal)
+              .select('id');
+            if (delRefErr) return { count, error: delRefErr };
+            if (Array.isArray(delRefRows)) count += delRefRows.length;
+          }
+          return { count, error: null };
+        };
+
+        // Try deleting parent transaction first (respects ON DELETE CASCADE and avoids stripping items if RLS blocks DELETE)
+        let { count: deletedParentCount, error: parentDelErr } = await deleteParentTransactions();
+
+        // If FK prevents parent-first delete (no CASCADE in DB), delete child items first then retry parent delete
         const triggerRestoredIds = new Set();
-        if (txnUUID) {
-          const { data: deletedItems, error: delItemsErr } = await supabase
-            .from('transaction_items')
-            .delete()
-            .eq('transaction_id', txnUUID)
-            .select('id, stock_item_id');
-          if (delItemsErr) {
-            showToast('Failed to delete transaction items', 'danger');
-            return;
+        if (parentDelErr && parentDelErr.code === '23503') {
+          if (txnUUID) {
+            const { data: deletedItems, error: delItemsErr } = await supabase
+              .from('transaction_items')
+              .delete()
+              .eq('transaction_id', txnUUID)
+              .select('id, stock_item_id');
+            if (delItemsErr) {
+              showToast('Failed to delete transaction items', 'danger');
+              return;
+            }
+            if (Array.isArray(deletedItems)) {
+              deletedItems.forEach(di => {
+                if (di.stock_item_id) triggerRestoredIds.add(di.id);
+              });
+            }
           }
-          if (Array.isArray(deletedItems)) {
-            deletedItems.forEach(di => {
-              if (di.stock_item_id) triggerRestoredIds.add(di.id);
-            });
-          }
-        }
-        if (refVal) {
-          const { data: txnsByRef } = await supabase
-            .from('transactions')
-            .select('id')
-            .eq('reference_no', refVal);
-          if (Array.isArray(txnsByRef)) {
-            for (const tr of txnsByRef) {
-              if (tr.id === txnUUID) continue;
-              const { data: deletedByRef, error: delRefItemsErr } = await supabase
-                .from('transaction_items')
-                .delete()
-                .eq('transaction_id', tr.id)
-                .select('id, stock_item_id');
-              if (delRefItemsErr) {
-                showToast('Failed to delete linked items', 'danger');
-                return;
-              }
-              if (Array.isArray(deletedByRef)) {
-                deletedByRef.forEach(di => {
-                  if (di.stock_item_id) triggerRestoredIds.add(di.id);
-                });
+          if (refVal) {
+            const { data: txnsByRef } = await supabase
+              .from('transactions')
+              .select('id')
+              .eq('reference_no', refVal);
+            if (Array.isArray(txnsByRef)) {
+              for (const tr of txnsByRef) {
+                if (tr.id === txnUUID) continue;
+                const { data: deletedByRef, error: delRefItemsErr } = await supabase
+                  .from('transaction_items')
+                  .delete()
+                  .eq('transaction_id', tr.id)
+                  .select('id, stock_item_id');
+                if (delRefItemsErr) {
+                  showToast('Failed to delete linked items', 'danger');
+                  return;
+                }
+                if (Array.isArray(deletedByRef)) {
+                  deletedByRef.forEach(di => {
+                    if (di.stock_item_id) triggerRestoredIds.add(di.id);
+                  });
+                }
               }
             }
           }
+
+          ({ count: deletedParentCount, error: parentDelErr } = await deleteParentTransactions());
         }
 
-        // Only manually restore stock for items NOT already restored by the DB trigger
+        if (parentDelErr) {
+          showToast('Failed to delete transaction', 'danger');
+          return;
+        }
+
+        if (deletedParentCount === 0) {
+          showToast('Delete blocked by database policy', 'danger');
+          await loadGlobalStocksFromSupabase('sidebarStocksList');
+          await loadAllTransactions();
+          return;
+        }
+
+        // Only manually restore stock for unlinked items (items with stock_item_id are restored by trg_adjust_stock_on_sale)
         for (const it of itemsToRestore) {
-          if (it.id && triggerRestoredIds.has(it.id)) continue;
-          if (it.stock_item_id && triggerRestoredIds.size > 0) continue;
+          if (it.stock_item_id || (it.id && triggerRestoredIds.has(it.id))) continue;
 
           const qty = Number(it.quantity) || 0;
           if (qty <= 0) continue;
-          let stockId = it.stock_item_id && isUUID(it.stock_item_id) ? it.stock_item_id : null;
           let currentStock = null;
 
-          if (stockId) {
-            const { data: stData } = await supabase
-              .from('stock_items')
-              .select('id, quantity')
-              .eq('id', stockId)
-              .maybeSingle();
-            if (stData) currentStock = stData;
-          }
-
-          if (!currentStock && it.product_name) {
+          if (it.product_name) {
             const cleanProdName = it.product_name.replace(/\s*\((Downpayment|Remaining Balance)\)\s*$/i, '').trim();
             const { data: stFound } = await supabase
               .from('stock_items')
@@ -881,40 +913,6 @@ const initTransactions = async () => {
               .update({ quantity: restoredQty, updated_at: new Date().toISOString() })
               .eq('id', currentStock.id);
           }
-        }
-
-        // Delete parent transaction row(s) from Supabase and verify rows actually deleted
-        let deletedParentCount = 0;
-        if (txnUUID) {
-          const { data: delRows, error: delErr } = await supabase
-            .from('transactions')
-            .delete()
-            .eq('id', txnUUID)
-            .select('id');
-          if (delErr) {
-            showToast('Failed to delete transaction', 'danger');
-            return;
-          }
-          if (Array.isArray(delRows)) deletedParentCount += delRows.length;
-        }
-        if (refVal) {
-          const { data: delRefRows, error: delRefErr } = await supabase
-            .from('transactions')
-            .delete()
-            .eq('reference_no', refVal)
-            .select('id');
-          if (delRefErr) {
-            showToast('Failed to delete transaction', 'danger');
-            return;
-          }
-          if (Array.isArray(delRefRows)) deletedParentCount += delRefRows.length;
-        }
-
-        if (deletedParentCount === 0) {
-          showToast('Delete blocked by database policy', 'danger');
-          await loadGlobalStocksFromSupabase('sidebarStocksList');
-          await loadAllTransactions();
-          return;
         }
 
         allRecords = allRecords.filter(r =>
