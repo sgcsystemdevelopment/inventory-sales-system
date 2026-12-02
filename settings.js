@@ -5,7 +5,7 @@
  */
 
 import { supabase } from './supabaseClient.js';
-import { renderGlobalSidebarStocks, setupCheckoutModalEvents } from './checkoutManager.js';
+import { loadGlobalStocksFromSupabase, setupCheckoutModalEvents } from './checkoutManager.js';
 
 const initSettings = () => {
 
@@ -86,21 +86,24 @@ const initSettings = () => {
   }
 
   // Toast
-  let toastTimer;
+  let toastTimer, toastFadeTimer;
   const showToast = (msg, type = 'success') => {
     clearTimeout(toastTimer);
+    clearTimeout(toastFadeTimer);
     toastMsg.textContent = msg;
-    toastNotice.className = `toast-notice show ${type}`;
-    toastNotice.style.display = 'flex';
     toastIcon.className = type === 'danger' ? 'fa-solid fa-triangle-exclamation' : 'fa-solid fa-circle-check';
+    toastNotice.className = `toast-notice ${type}`;
+    toastNotice.style.display = 'flex';
+    void toastNotice.offsetWidth;
+    toastNotice.classList.add('show');
     toastTimer = setTimeout(() => {
       toastNotice.classList.remove('show');
-      setTimeout(() => { toastNotice.style.display = 'none'; }, 400);
+      toastFadeTimer = setTimeout(() => { toastNotice.style.display = 'none'; }, 300);
     }, 3200);
   };
 
   // Sidebar Stocks & Checkout Modal
-  renderGlobalSidebarStocks('sidebarStocksList');
+  loadGlobalStocksFromSupabase('sidebarStocksList');
   setupCheckoutModalEvents();
 
   // Tab Navigation
@@ -283,33 +286,38 @@ const initSettings = () => {
 
   const btnExportStocks = document.getElementById('btnExportStocks');
   if (btnExportStocks) {
-    btnExportStocks.addEventListener('click', () => {
-      let stocks = [];
-      try { stocks = JSON.parse(localStorage.getItem('inv_stocks_data') || '[]'); } catch (e) {}
+    btnExportStocks.addEventListener('click', async () => {
+      const { data: stocks, error } = await supabase.from('stock_items').select('*').order('created_at', { ascending: false });
+      if (error) { showToast('Failed to export stocks: ' + error.message, 'danger'); return; }
       const headers = ['ID', 'Date', 'Batch', 'Name', 'Stocks', 'Unit Price'];
-      const rows = stocks.map(s => [s.id, s.date, s.batch, s.name, s.stocks, s.price]);
+      const rows = (stocks || []).map(s => [s.id, s.date_added || s.created_at, s.batch, s.name, s.quantity, s.unit_price]);
       downloadCsv(`stocks_${new Date().toISOString().slice(0,10)}.csv`, headers, rows);
     });
   }
 
   const btnExportTxns = document.getElementById('btnExportTxns');
   if (btnExportTxns) {
-    btnExportTxns.addEventListener('click', () => {
-      let txns = [];
-      try { txns = JSON.parse(localStorage.getItem('inv_transactions') || '[]'); } catch (e) {}
-      const headers = ['ID', 'Date', 'Product', 'Batch', 'Quantity', 'Unit Price', 'Subtotal', 'Discount', 'Charge', 'Total', 'Status', 'Mode'];
-      const rows = txns.map(t => [t.id, t.date, t.productName, t.batch, t.qty, t.unitPrice, t.subtotal, t.discount, t.charge, t.total, t.paymentStatus, t.payMode]);
+    btnExportTxns.addEventListener('click', async () => {
+      const { data: txns, error } = await supabase.from('transactions').select('*, transaction_items(*)').order('created_at', { ascending: false });
+      if (error) { showToast('Failed to export transactions: ' + error.message, 'danger'); return; }
+      const headers = ['ID', 'Reference', 'Date', 'Product', 'Quantity', 'Subtotal', 'Discount', 'Total', 'Status', 'Notes'];
+      const rows = (txns || []).map(t => {
+        const items = Array.isArray(t.transaction_items) ? t.transaction_items : [];
+        const prod = items.map(it => it.product_name).join(', ') || '—';
+        const qty = items.reduce((s, it) => s + (Number(it.quantity) || 0), 0);
+        return [t.id, t.reference_no, t.created_at, prod, qty, t.subtotal, t.discount, t.total, t.payment_status, t.notes];
+      });
       downloadCsv(`transactions_${new Date().toISOString().slice(0,10)}.csv`, headers, rows);
     });
   }
 
   const btnExportExpenses = document.getElementById('btnExportExpenses');
   if (btnExportExpenses) {
-    btnExportExpenses.addEventListener('click', () => {
-      let expenses = [];
-      try { expenses = JSON.parse(localStorage.getItem('inv_expenses_data') || '[]'); } catch (e) {}
+    btnExportExpenses.addEventListener('click', async () => {
+      const { data: expenses, error } = await supabase.from('expenses').select('*').order('expense_date', { ascending: false });
+      if (error) { showToast('Failed to export expenses: ' + error.message, 'danger'); return; }
       const headers = ['ID', 'Date', 'Category', 'Title', 'Amount', 'Description'];
-      const rows = expenses.map(e => [e.id, e.date, e.category, e.title, e.amount, e.description]);
+      const rows = (expenses || []).map(e => [e.id, e.expense_date || e.created_at, e.category, e.title, e.amount, e.description]);
       downloadCsv(`expenses_${new Date().toISOString().slice(0,10)}.csv`, headers, rows);
     });
   }

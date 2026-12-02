@@ -5,7 +5,7 @@
  */
 
 import { supabase } from './supabaseClient.js';
-import { renderGlobalSidebarStocks, setupCheckoutModalEvents } from './checkoutManager.js';
+import { loadGlobalStocksFromSupabase, setupCheckoutModalEvents } from './checkoutManager.js';
 
 const initUsers = async () => {
   // Elements
@@ -108,20 +108,23 @@ const initUsers = async () => {
   }
 
   // Sidebar Stocks & Checkout Modal
-  renderGlobalSidebarStocks('sidebarStocksList');
+  loadGlobalStocksFromSupabase('sidebarStocksList');
   setupCheckoutModalEvents();
 
   // Toast
-  let toastTimer;
+  let toastTimer, toastFadeTimer;
   const showToast = (msg, type = 'success') => {
     clearTimeout(toastTimer);
+    clearTimeout(toastFadeTimer);
     toastMsg.textContent = msg;
-    toastNotice.className = `toast-notice show ${type}`;
-    toastNotice.style.display = 'flex';
     toastIcon.className = type === 'danger' ? 'fa-solid fa-triangle-exclamation' : 'fa-solid fa-circle-check';
+    toastNotice.className = `toast-notice ${type}`;
+    toastNotice.style.display = 'flex';
+    void toastNotice.offsetWidth;
+    toastNotice.classList.add('show');
     toastTimer = setTimeout(() => {
       toastNotice.classList.remove('show');
-      setTimeout(() => { toastNotice.style.display = 'none'; }, 400);
+      toastFadeTimer = setTimeout(() => { toastNotice.style.display = 'none'; }, 300);
     }, 3200);
   };
 
@@ -142,16 +145,17 @@ const initUsers = async () => {
         .select('*')
         .order('created_at', { ascending: false });
 
-      if (!error && Array.isArray(data) && data.length > 0) {
+      if (error) {
+        console.warn('Profiles fetch error:', error.message);
+        showToast('Failed to fetch users from database: ' + error.message, 'danger');
+        return;
+      }
+      if (Array.isArray(data)) {
         usersList = data;
-      } else {
-        const local = localStorage.getItem('inv_users_data');
-        usersList = local ? JSON.parse(local) : [];
       }
     } catch (e) {
-      console.warn('Profiles fetch error, using local fallback:', e);
-      const local = localStorage.getItem('inv_users_data');
-      usersList = local ? JSON.parse(local) : [];
+      console.warn('Profiles fetch exception:', e);
+      showToast('Database connection error loading users.', 'danger');
     }
     updateSummaryCards();
     renderTable();
@@ -320,45 +324,23 @@ const initUsers = async () => {
         }
       }
 
-      const idx = usersList.findIndex(u => String(u.id) === String(id));
-      if (idx !== -1) {
-        usersList[idx] = { ...usersList[idx], username, full_name, role, is_active };
-        saveLocalUsers();
-        showToast(`User ${username} updated successfully!`);
+      const { error } = await supabase.from('profiles').update({ username, full_name, role, is_active }).eq('id', id);
+      if (error) {
+        showToast('Failed to update user in database: ' + error.message, 'danger');
+        return;
       }
-
-      try {
-        await supabase.from('profiles').update({ username, full_name, role, is_active }).eq('id', id);
-      } catch (err) {
-        console.warn('Supabase update profile error:', err);
-      }
+      showToast(`User ${username} updated in database!`);
     } else {
-      const newId = 'usr_' + Date.now();
-      const newUser = {
-        id: newId,
-        username,
-        full_name,
-        role,
-        is_active,
-        created_at: new Date().toISOString(),
-        last_login_at: null
-      };
-      usersList.unshift(newUser);
-      saveLocalUsers();
-      showToast(`User ${username} added!`);
-
-      try {
-        const { data: inserted } = await supabase.from('profiles').insert([{ username, full_name, role, is_active }]).select();
-        if (inserted && inserted[0]) {
-          newUser.id = inserted[0].id;
-          saveLocalUsers();
-        }
-      } catch (err) {
-        console.warn('Supabase insert profile error:', err);
+      const { error } = await supabase.from('profiles').insert([{ username, full_name, role, is_active }]).select();
+      if (error) {
+        showToast('Failed to add user in database: ' + error.message, 'danger');
+        return;
       }
+      showToast(`User ${username} added to database!`);
     }
 
     closeUserModal();
+    await loadUsers();
   });
 
   // Global Actions
@@ -380,15 +362,13 @@ const initUsers = async () => {
     }
 
     const nextState = !user.is_active;
-    user.is_active = nextState;
-    saveLocalUsers();
-    showToast(`User ${user.username} is now ${nextState ? 'Active' : 'Inactive'}.`);
-
-    try {
-      await supabase.from('profiles').update({ is_active: nextState }).eq('id', id);
-    } catch (e) {
-      console.warn('Supabase toggle active state error:', e);
+    const { error } = await supabase.from('profiles').update({ is_active: nextState }).eq('id', id);
+    if (error) {
+      showToast('Failed to update user status in database: ' + error.message, 'danger');
+      return;
     }
+    showToast(`User ${user.username} is now ${nextState ? 'Active' : 'Inactive'}.`);
+    await loadUsers();
   };
 
   let targetResetUser = null;

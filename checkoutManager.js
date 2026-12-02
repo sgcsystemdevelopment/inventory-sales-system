@@ -237,13 +237,21 @@ export function showGlobalToast(msg, isError = false) {
   const toastMsg = document.getElementById('toastMsg');
   const toastIcon = document.getElementById('toastIcon');
   if (!toast || !toastMsg) return;
+
+  const isErr = isError === true || isError === 'danger' || isError === 'error';
+  clearTimeout(toast._toastTimer);
+  clearTimeout(toast._fadeTimer);
+
   toastMsg.textContent = msg;
-  if (toastIcon) toastIcon.className = isError ? 'fa-solid fa-triangle-exclamation' : 'fa-solid fa-circle-check';
-  toast.className = `toast-notice show ${isError ? 'danger' : 'success'}`;
+  if (toastIcon) toastIcon.className = isErr ? 'fa-solid fa-triangle-exclamation' : 'fa-solid fa-circle-check';
+  toast.className = `toast-notice ${isErr ? 'danger' : 'success'}`;
   toast.style.display = 'flex';
-  setTimeout(() => {
+  void toast.offsetWidth;
+  toast.classList.add('show');
+
+  toast._toastTimer = setTimeout(() => {
     toast.classList.remove('show');
-    setTimeout(() => { toast.style.display = 'none'; }, 300);
+    toast._fadeTimer = setTimeout(() => { toast.style.display = 'none'; }, 300);
   }, 3200);
 }
 

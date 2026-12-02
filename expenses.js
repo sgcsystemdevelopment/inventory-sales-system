@@ -134,12 +134,15 @@ const initExpenses = async () => {
   const showToast = (message, type = 'success') => {
     clearTimeout(toastTimer);
     toastMsg.textContent = message;
-    toastNotice.className = `toast-notice show ${type}`;
+    toastNotice.style.display = 'flex';
+    toastNotice.className = `toast-notice ${type}`;
     toastIcon.className = type === 'success'
       ? 'fa-solid fa-circle-check'
       : type === 'danger'
         ? 'fa-solid fa-triangle-exclamation'
         : 'fa-solid fa-circle-info';
+    void toastNotice.offsetWidth;
+    toastNotice.classList.add('show');
 
     toastTimer = setTimeout(() => {
       toastNotice.classList.remove('show');
@@ -263,28 +266,16 @@ const initExpenses = async () => {
     _checkoutItem = null;
   }
 
-  // ── DATA PERSISTENCE ────────────────────────────────────────────────────
-  const STORAGE_KEY = 'inv_expenses_data';
+  // ── DATA (STRICTLY FROM SUPABASE) ───────────────────────────────────────
   let inMemoryExpenses = [];
-
-  function getLocalExpenses() {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return [];
-    try {
-      const parsed = JSON.parse(raw);
-      return Array.isArray(parsed) ? parsed : [];
-    } catch (e) {
-      return [];
-    }
-  }
+  let inMemoryStocks = [];
 
   function getExpenses() {
-    return inMemoryExpenses.length ? inMemoryExpenses : getLocalExpenses();
+    return inMemoryExpenses;
   }
 
-  function syncLocal(expenses) {
+  function syncExpensesState(expenses) {
     inMemoryExpenses = expenses;
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(expenses));
     updateSummaryCards();
     renderTable();
   }
@@ -297,7 +288,13 @@ const initExpenses = async () => {
         .select('*')
         .order('expense_date', { ascending: false });
 
-      if (!error && Array.isArray(data)) {
+      if (error) {
+        console.warn('Supabase expense fetch error:', error.message);
+        showToast('Failed to load expenses from database: ' + error.message, 'danger');
+        return;
+      }
+
+      if (Array.isArray(data)) {
         const mapped = data.map(item => ({
           id: item.id,
           date: item.expense_date || item.created_at,
@@ -308,29 +305,21 @@ const initExpenses = async () => {
           createdAt: item.created_at,
           updatedAt: item.updated_at
         }));
-        syncLocal(mapped);
+        syncExpensesState(mapped);
         return;
       }
     } catch (err) {
-      console.warn('Supabase expense fetch fallback:', err);
+      console.warn('Supabase expense fetch exception:', err);
+      showToast('Database connection error loading expenses.', 'danger');
     }
-
-    // Fallback to local
-    const local = getLocalExpenses();
-    syncLocal(local);
   }
 
-  // ── SIDEBAR STOCKS (READ-ONLY FROM SHARED localStorage) ─────────────────
+  // ── SIDEBAR STOCKS (FROM SUPABASE) ──────────────────────────────────────
   function renderSidebarStocks() {
     const container = document.getElementById('sidebarStocksList');
     if (!container) return;
 
-    let stocks = [];
-    try {
-      const raw = localStorage.getItem('inv_stocks_data');
-      if (raw) stocks = JSON.parse(raw);
-    } catch (e) {}
-
+    const stocks = inMemoryStocks;
     if (!Array.isArray(stocks) || stocks.length === 0) {
       container.innerHTML = '<span class="sidebar-stock-empty">No stocks added yet.</span>';
       return;
@@ -350,15 +339,38 @@ const initExpenses = async () => {
     container.querySelectorAll('.sidebar-stock-item').forEach(el => {
       el.addEventListener('click', () => {
         const id = el.dataset.id;
-        let allStocks = [];
-        try { allStocks = JSON.parse(localStorage.getItem('inv_stocks_data') || '[]'); } catch(e) {}
-        const found = allStocks.find(s => String(s.id) === String(id));
+        const found = inMemoryStocks.find(s => String(s.id) === String(id));
         if (found) openCheckoutModal(found);
       });
     });
   }
 
-  renderSidebarStocks();
+  async function loadSidebarStocks() {
+    try {
+      const { data, error } = await supabase
+        .from('stock_items')
+        .select('*')
+        .order('created_at', { ascending: false });
+      if (!error && Array.isArray(data)) {
+        inMemoryStocks = data.map(item => ({
+          id: item.id,
+          date: item.date_added || item.created_at,
+          batch: item.batch,
+          name: item.name,
+          stocks: Number(item.quantity) || 0,
+          price: parseFloat(item.unit_price) || 0,
+          createdAt: item.created_at,
+          updatedAt: item.updated_at
+        }));
+        localStorage.setItem('inv_stocks_data', JSON.stringify(inMemoryStocks));
+      }
+    } catch (e) {
+      console.warn('Sidebar stock load error:', e);
+    }
+    renderSidebarStocks();
+  }
+
+  loadSidebarStocks();
 
   // ── SUMMARY CARDS ───────────────────────────────────────────────────────
   function updateSummaryCards() {
@@ -576,77 +588,48 @@ const initExpenses = async () => {
       return;
     }
 
-    const expenses = [...getExpenses()];
-
     if (targetId) {
-      // ── EDIT existing expense ──
-      const idx = expenses.findIndex(e => String(e.id) === String(targetId));
-      if (idx !== -1) {
-        expenses[idx].date = dateVal;
-        expenses[idx].amount = amountVal;
-        expenses[idx].category = categoryVal;
-        expenses[idx].title = titleVal;
-        expenses[idx].description = descriptionVal;
-        expenses[idx].updatedAt = new Date().toISOString();
-        syncLocal(expenses);
-        showToast(`Expense "${titleVal}" updated!`);
+      // ── EDIT existing expense directly in Supabase ──
+      const { error } = await supabase
+        .from('expenses')
+        .update({
+          expense_date: dateVal,
+          amount: amountVal,
+          category: categoryVal,
+          title: titleVal,
+          description: descriptionVal
+        })
+        .eq('id', targetId);
+
+      if (error) {
+        showToast('Failed to update expense in database: ' + error.message, 'danger');
+        return;
       }
 
-      // Update in Supabase
-      try {
-        await supabase
-          .from('expenses')
-          .update({
-            expense_date: dateVal,
-            amount: amountVal,
-            category: categoryVal,
-            title: titleVal,
-            description: descriptionVal
-          })
-          .eq('id', targetId);
-      } catch (err) {
-        console.warn('Supabase expense update fallback:', err);
-      }
-
+      showToast(`Expense "${titleVal}" updated in database!`);
     } else {
-      // ── ADD new expense ──
-      const tempId = 'exp_' + Date.now();
-      const newExpense = {
-        id: tempId,
-        date: dateVal,
-        amount: amountVal,
-        category: categoryVal,
-        title: titleVal,
-        description: descriptionVal,
-        createdAt: new Date().toISOString()
-      };
-      expenses.unshift(newExpense);
-      syncLocal(expenses);
-      showToast(`Expense "${titleVal}" added!`);
+      // ── ADD new expense directly to Supabase ──
+      const { error } = await supabase
+        .from('expenses')
+        .insert([{
+          expense_date: dateVal,
+          amount: amountVal,
+          category: categoryVal,
+          title: titleVal,
+          description: descriptionVal
+        }])
+        .select();
 
-      // Insert in Supabase
-      try {
-        const { data: inserted } = await supabase
-          .from('expenses')
-          .insert([{
-            expense_date: dateVal,
-            amount: amountVal,
-            category: categoryVal,
-            title: titleVal,
-            description: descriptionVal
-          }])
-          .select();
-
-        if (inserted && inserted[0]) {
-          newExpense.id = inserted[0].id;
-          syncLocal(expenses);
-        }
-      } catch (err) {
-        console.warn('Supabase expense insert fallback:', err);
+      if (error) {
+        showToast('Failed to add expense to database: ' + error.message, 'danger');
+        return;
       }
+
+      showToast(`Expense "${titleVal}" added to database!`);
     }
 
     closeExpenseModal();
+    await loadExpenses();
   });
 
   // ── GLOBAL ACTION HANDLERS (EDIT / DELETE) ──────────────────────────────
@@ -730,30 +713,34 @@ const initExpenses = async () => {
     });
 
     if (confirmed) {
-      const updated = expenses.filter(e => String(e.id) !== String(id));
-      syncLocal(updated);
-      showToast(`Expense "${found.title}" deleted.`, 'danger');
-
       try {
         const isUUID = (val) => typeof val === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val);
+        let delError = null;
         if (isUUID(id)) {
           const { error } = await supabase.from('expenses').delete().eq('id', id);
-          if (error) console.warn('Supabase expense delete error:', error);
+          delError = error;
         } else {
           const { data: remoteExp } = await supabase
             .from('expenses')
             .select('id')
             .eq('title', found.title)
             .eq('amount', found.amount)
+            .limit(1)
             .maybeSingle();
           if (remoteExp && isUUID(remoteExp.id)) {
-            await supabase.from('expenses').delete().eq('id', remoteExp.id);
-          } else {
-            await supabase.from('expenses').delete().eq('title', found.title);
+            const { error } = await supabase.from('expenses').delete().eq('id', remoteExp.id);
+            delError = error;
           }
         }
+        if (delError) {
+          showToast('Failed to delete expense from database: ' + delError.message, 'danger');
+          return;
+        }
+        showToast(`Expense "${found.title}" deleted from database.`, 'success');
+        await loadExpenses();
       } catch (err) {
-        console.warn('Supabase expense delete fallback:', err);
+        console.warn('Supabase expense delete error:', err);
+        showToast('Error deleting expense from database.', 'danger');
       }
     }
   };
@@ -932,6 +919,7 @@ const initExpenses = async () => {
       if (idx !== -1) {
         allStocks[idx].stocks = Math.max(0, Number(allStocks[idx].stocks) - qty);
         allStocks[idx].updatedAt = new Date().toISOString();
+        inMemoryStocks = allStocks;
         localStorage.setItem('inv_stocks_data', JSON.stringify(allStocks));
       }
 
@@ -1042,6 +1030,8 @@ const initExpenses = async () => {
             // dbTxn2 (Remaining Balance) has 0 stocks out so combined stocks out = qty + 0 = qty
           } catch (err) {
             console.warn('Supabase credit partial background sync:', err);
+          } finally {
+            await loadSidebarStocks();
           }
         })();
         return;
@@ -1128,6 +1118,8 @@ const initExpenses = async () => {
           }
         } catch (err) {
           console.warn('Supabase checkout background sync:', err);
+        } finally {
+          await loadSidebarStocks();
         }
       })();
     }
@@ -1159,8 +1151,7 @@ const initExpenses = async () => {
           return;
         }
 
-        let allStocks = [];
-        try { allStocks = JSON.parse(localStorage.getItem('inv_stocks_data') || '[]'); } catch(e) {}
+        let allStocks = [...inMemoryStocks];
         const idx = allStocks.findIndex(s => String(s.id) === String(_checkoutItem.id));
         const soldToVal = (document.getElementById('coSoldToInput')?.value || '').trim();
         const customerNote = soldToVal ? ` | Sold to: ${soldToVal}` : '';

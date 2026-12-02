@@ -285,16 +285,32 @@ const initDashboard = async () => {
     _checkoutItem = null;
   }
 
-  function showToast(msg, isError = false) {
+  let _toastTimer = null;
+  let _toastFadeTimer = null;
+  function showToast(msg, typeOrIsError = false) {
     const toast = document.getElementById('toastNotice');
     const toastMsg = document.getElementById('toastMsg');
     const toastIcon = document.getElementById('toastIcon');
     if (!toast || !toastMsg) return;
+
+    const isError = typeOrIsError === true || typeOrIsError === 'danger' || typeOrIsError === 'error';
+    clearTimeout(_toastTimer);
+    clearTimeout(_toastFadeTimer);
+
     toastMsg.textContent = msg;
-    if (toastIcon) toastIcon.className = isError ? 'fa-solid fa-circle-xmark' : 'fa-solid fa-circle-check';
+    if (toastIcon) {
+      toastIcon.className = isError ? 'fa-solid fa-triangle-exclamation' : 'fa-solid fa-circle-check';
+    }
+    toast.className = `toast-notice ${isError ? 'danger' : 'success'}`;
     toast.style.display = 'flex';
+    // Force reflow so transition always replays cleanly
+    void toast.offsetWidth;
     toast.classList.add('show');
-    setTimeout(() => { toast.classList.remove('show'); setTimeout(() => { toast.style.display = 'none'; }, 400); }, 3200);
+
+    _toastTimer = setTimeout(() => {
+      toast.classList.remove('show');
+      _toastFadeTimer = setTimeout(() => { toast.style.display = 'none'; }, 300);
+    }, 3200);
   }
 
   const checkoutModal = document.getElementById('checkoutModal');
@@ -709,12 +725,16 @@ const initDashboard = async () => {
         .select('*, transaction_items(*)')
         .order('created_at', { ascending: false });
 
-      if (txnErr) console.warn('Dashboard transactions fetch error:', txnErr.message);
+      if (txnErr) {
+        console.warn('Dashboard transactions fetch error:', txnErr.message);
+        showToast('Failed to fetch sales data from database: ' + txnErr.message, 'danger');
+      }
       if (Array.isArray(dbTxns)) {
         txns = dbTxns;
       }
     } catch (e) {
       console.warn('Transactions fetch exception:', e);
+      showToast('Database connection error loading sales.', 'danger');
     }
 
     try {
@@ -723,12 +743,16 @@ const initDashboard = async () => {
         .select('*')
         .order('expense_date', { ascending: false });
 
-      if (expErr) console.warn('Dashboard expenses fetch error:', expErr.message);
+      if (expErr) {
+        console.warn('Dashboard expenses fetch error:', expErr.message);
+        showToast('Failed to fetch expenses from database: ' + expErr.message, 'danger');
+      }
       if (Array.isArray(dbExpenses)) {
         expenses = dbExpenses;
       }
     } catch (e) {
       console.warn('Expenses fetch exception:', e);
+      showToast('Database connection error loading expenses.', 'danger');
     }
 
     // ── DATE RANGE FILTERING ────────────────────────────────────────────────
@@ -767,6 +791,11 @@ const initDashboard = async () => {
     const getItemDate = (item, dateField) => {
       const val = item[dateField] || item.created_at;
       if (!val) return null;
+      // Parse YYYY-MM-DD as local midnight to avoid UTC off-by-one shifts
+      if (/^\d{4}-\d{2}-\d{2}$/.test(String(val).trim())) {
+        const [y, m, day] = String(val).trim().split('-').map(Number);
+        return new Date(y, m - 1, day);
+      }
       const d = new Date(val);
       return isNaN(d.getTime()) ? null : d;
     };
@@ -1067,17 +1096,22 @@ const initDashboard = async () => {
   // ── UPDATE CARDS ──────────────────────────────────────────────────────────
   const animateCount = (el, target, prefix = '₱') => {
     if (!el) return;
+    if (el._animFrame) cancelAnimationFrame(el._animFrame);
     const start = 0;
-    const duration = 800;
+    const duration = 600;
     const startTime = performance.now();
     const update = (now) => {
       const elapsed = Math.min((now - startTime) / duration, 1);
       const eased = 1 - Math.pow(1 - elapsed, 3);
-      const val = Math.round(start + (target - start) * eased);
+      const val = elapsed >= 1 ? Number(target || 0) : start + (target - start) * eased;
       el.textContent = prefix + val.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-      if (elapsed < 1) requestAnimationFrame(update);
+      if (elapsed < 1) {
+        el._animFrame = requestAnimationFrame(update);
+      } else {
+        el._animFrame = null;
+      }
     };
-    requestAnimationFrame(update);
+    el._animFrame = requestAnimationFrame(update);
   };
 
   const updateCards = (data) => {

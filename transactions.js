@@ -134,22 +134,25 @@ const initTransactions = async () => {
   }
 
   // ── SIDEBAR STOCKS & CHECKOUT MODAL ───────────────────────────────────────
-  renderGlobalSidebarStocks('sidebarStocksList');
+  loadGlobalStocksFromSupabase('sidebarStocksList');
   setupCheckoutModalEvents(async () => {
     await loadAllTransactions();
   });
 
   // ── TOAST ─────────────────────────────────────────────────────────────────
-  let toastTimer;
+  let toastTimer, toastFadeTimer;
   const showToast = (msg, type = 'success') => {
     clearTimeout(toastTimer);
+    clearTimeout(toastFadeTimer);
     toastMsg.textContent = msg;
-    toastNotice.className = `toast-notice show ${type}`;
-    toastNotice.style.display = 'flex';
     toastIcon.className = type === 'danger' ? 'fa-solid fa-triangle-exclamation' : 'fa-solid fa-circle-check';
+    toastNotice.className = `toast-notice ${type}`;
+    toastNotice.style.display = 'flex';
+    void toastNotice.offsetWidth;
+    toastNotice.classList.add('show');
     toastTimer = setTimeout(() => {
       toastNotice.classList.remove('show');
-      setTimeout(() => { toastNotice.style.display = 'none'; }, 400);
+      toastFadeTimer = setTimeout(() => { toastNotice.style.display = 'none'; }, 300);
     }, 3200);
   };
 
@@ -182,122 +185,92 @@ const initTransactions = async () => {
     return `${dFmt}, ${tFmt}`;
   };
 
-  // ── DATA ──────────────────────────────────────────────────────────────────
+  // ── DATA (STRICTLY FROM SUPABASE) ─────────────────────────────────────────
   let allRecords = [];
 
-  const getDeletedRegistry = () => {
-    try {
-      return new Set(JSON.parse(localStorage.getItem('inv_deleted_txns') || '[]').map(String));
-    } catch(e) {
-      return new Set();
-    }
-  };
-
-  const markRecordDeleted = (record) => {
-    try {
-      const existing = JSON.parse(localStorage.getItem('inv_deleted_txns') || '[]');
-      const set = new Set(existing.map(String));
-      if (record.id) set.add(String(record.id));
-      if (record.ref) set.add(String(record.ref));
-      if (record._raw?.id) set.add(String(record._raw.id));
-      if (record._raw?.reference_no) set.add(String(record._raw.reference_no));
-      localStorage.setItem('inv_deleted_txns', JSON.stringify([...set]));
-    } catch(e) {}
-  };
-
   async function loadAllTransactions() {
+    // Clear any legacy local deleted-registry so UI strictly reflects Supabase truth
+    try { localStorage.removeItem('inv_deleted_txns'); } catch(e) {}
+
     let txns = [], expenses = [];
-    let expFetchError = false;
 
     try {
       const { data, error } = await supabase
         .from('transactions')
         .select('*, transaction_items(*)')
         .order('created_at', { ascending: false });
-      if (!error && Array.isArray(data)) txns = data;
-    } catch(e) { console.warn('Txn fetch fallback:', e); }
+      if (error) {
+        console.warn('Txn fetch error:', error.message);
+        showToast('Failed to fetch transactions from database: ' + error.message, 'danger');
+      } else if (Array.isArray(data)) {
+        txns = data;
+      }
+    } catch(e) {
+      console.warn('Txn fetch exception:', e);
+      showToast('Database connection error loading transactions.', 'danger');
+    }
 
     try {
       const { data, error } = await supabase
         .from('expenses')
         .select('*')
         .order('expense_date', { ascending: false });
-      if (!error && Array.isArray(data)) {
+      if (error) {
+        console.warn('Expense fetch error:', error.message);
+        showToast('Failed to fetch expenses from database: ' + error.message, 'danger');
+      } else if (Array.isArray(data)) {
         expenses = data;
-      } else if (error) {
-        expFetchError = true;
       }
-    } catch(e) { 
-      expFetchError = true;
-      console.warn('Expense fetch fallback:', e); 
+    } catch(e) {
+      console.warn('Expense fetch exception:', e);
+      showToast('Database connection error loading expenses.', 'danger');
     }
 
-    // ── Filter: Supabase is the source of truth; deleted records are hard-deleted from DB ──
-    // The deletedSet is kept only as a client-side guard against race conditions
-    // (e.g., the UI reflects the delete before Supabase confirms it).
-    const deletedSet = getDeletedRegistry();
-    const isDeleted = (r) => {
-      if (deletedSet.size === 0) return false;
-      if (r.id && deletedSet.has(String(r.id))) return true;
-      if (r.ref && deletedSet.has(String(r.ref))) return true;
-      if (r.reference_no && deletedSet.has(String(r.reference_no))) return true;
-      if (r._raw?.id && deletedSet.has(String(r._raw.id))) return true;
-      if (r._raw?.reference_no && deletedSet.has(String(r._raw.reference_no))) return true;
-      return false;
-    };
-
-    let mappedTxns = txns
-      .map(t => {
-        const items = Array.isArray(t.transaction_items) ? t.transaction_items : [];
-        const itemDesc = items.map(it => it.product_name || 'Item').join(', ');
-        let stocksOut = items.reduce((sum, it) => sum + (Number(it.quantity) || 0), 0);
-        let desc = itemDesc || (t.notes ? t.notes.replace(/\|\s*Sold to:.*$/i, '').trim() : '') || 'Counter Sale';
-        if (!items.length && desc) {
-          const qtyMatch = desc.match(/\s*[×x]\s*(\d+)/i);
-          if (qtyMatch) {
-            stocksOut = parseInt(qtyMatch[1], 10) || 0;
-            desc = desc.replace(/\s*[×x]\s*\d+/gi, '').trim();
-          }
+    let mappedTxns = txns.map(t => {
+      const items = Array.isArray(t.transaction_items) ? t.transaction_items : [];
+      const itemDesc = items.map(it => it.product_name || 'Item').join(', ');
+      let stocksOut = items.reduce((sum, it) => sum + (Number(it.quantity) || 0), 0);
+      let desc = itemDesc || (t.notes ? t.notes.replace(/\|\s*Sold to:.*$/i, '').trim() : '') || 'Counter Sale';
+      if (!items.length && desc) {
+        const qtyMatch = desc.match(/\s*[×x]\s*(\d+)/i);
+        if (qtyMatch) {
+          stocksOut = parseInt(qtyMatch[1], 10) || 0;
+          desc = desc.replace(/\s*[×x]\s*\d+/gi, '').trim();
         }
-        let soldTo = t.customer || t.soldTo || '';
-        if (!soldTo && t.notes) {
-          const m = t.notes.match(/Sold to:\s*([^|]+)/i);
-          if (m) soldTo = m[1].trim();
-        }
-        return {
-          id: t.id,
-          type: 'sale',
-          ref: t.reference_no || `TXN-${String(t.id).slice(0, 6).toUpperCase()}`,
-          soldTo: soldTo || '—',
-          description: desc || 'Counter Sale',
-          stocksOut,
-          amount: Number(t.total) || 0,
-          date: t.created_at || new Date().toISOString(),
-          status: t.payment_status || 'paid',
-          items: items,
-          _raw: t
-        };
-      })
-      .filter(t => !isDeleted(t));
+      }
+      let soldTo = t.customer || t.soldTo || '';
+      if (!soldTo && t.notes) {
+        const m = t.notes.match(/Sold to:\s*([^|]+)/i);
+        if (m) soldTo = m[1].trim();
+      }
+      return {
+        id: t.id,
+        type: 'sale',
+        ref: t.reference_no || `TXN-${String(t.id).slice(0, 6).toUpperCase()}`,
+        soldTo: soldTo || '—',
+        description: desc || 'Counter Sale',
+        stocksOut,
+        amount: Number(t.total) || 0,
+        date: t.created_at || new Date().toISOString(),
+        status: t.payment_status || 'paid',
+        items: items,
+        _raw: t
+      };
+    });
 
-    const mappedExp = expenses
-      .map(e => ({
-        id: e.id,
-        type: 'expense',
-        ref: `EXP-${String(e.id).slice(0, 6).toUpperCase()}`,
-        soldTo: '—',
-        description: e.title || e.category || 'Expense',
-        stocksOut: 0,
-        amount: Number(e.amount) || 0,
-        date: e.created_at || e.expense_date || new Date().toISOString(),
-        status: 'recorded',
-        items: [],
-        _raw: e
-      }))
-      .filter(e => !isDeleted(e));
-
-    // Deduplicate local transactions first
-    cleanLocalTxns();
+    const mappedExp = expenses.map(e => ({
+      id: e.id,
+      type: 'expense',
+      ref: `EXP-${String(e.id).slice(0, 6).toUpperCase()}`,
+      soldTo: '—',
+      description: e.title || e.category || 'Expense',
+      stocksOut: 0,
+      amount: Number(e.amount) || 0,
+      date: e.created_at || e.expense_date || new Date().toISOString(),
+      status: 'recorded',
+      items: [],
+      _raw: e
+    }));
 
     // Deduplicate any accidental duplicate rows from Supabase
     const seenTxnIds = new Set();
@@ -307,33 +280,6 @@ const initTransactions = async () => {
       seenTxnIds.add(idKey);
       return true;
     });
-
-    // ── STRICTLY SUPABASE-ONLY: do NOT merge localStorage transactions ────────
-    // Any transaction that exists only in localStorage has already been synced to
-    // Supabase during checkout. If Supabase didn't get it (network failure), it
-    // will appear once the user is back online and the background sync fires.
-    // Merging local txns here causes "ghost" records and blocks deleted records
-    // from disappearing.
-    // Strictly Supabase-only: Only use local fallback if Supabase network fetch failed
-    if (expFetchError) {
-      let localExp = [];
-      try { localExp = JSON.parse(localStorage.getItem('inv_expenses_data') || '[]'); } catch(e) {}
-      localExp.forEach(e => {
-        if (isDeleted(e)) return;
-        mappedExp.push({
-          id: e.id,
-          type: 'expense',
-          ref: `EXP-${String(e.id).slice(-5)}`,
-          soldTo: '—',
-          description: e.title || e.category || 'Expense',
-          amount: Number(e.amount) || 0,
-          date: e.date || new Date().toISOString(),
-          status: 'recorded',
-          items: [],
-          _raw: e
-        });
-      });
-    }
 
     allRecords = [...mappedTxns, ...mappedExp].sort((a, b) => b.date.localeCompare(a.date));
     updateSummaryCards();
@@ -669,101 +615,66 @@ const initTransactions = async () => {
         const customerSuffix = customerVal ? ` | Sold to: ${customerVal}` : '';
         const finalNotes = (notesVal ? notesVal : 'Counter Sale') + customerSuffix;
 
-        // 1. Stock Adjustment in Supabase & Local
-        if (qtyDiff !== 0) {
-          if (stockId) {
-            try {
-              const { data: stItem } = await supabase.from('stock_items').select('quantity').eq('id', stockId).single();
-              if (stItem) {
-                const updatedQuantity = Math.max(0, (Number(stItem.quantity) || 0) - qtyDiff);
-                await supabase.from('stock_items').update({ quantity: updatedQuantity }).eq('id', stockId);
-              }
-            } catch(err) { console.warn('Supabase stock update error:', err); }
+        // 1. Stock Adjustment in Supabase
+        if (qtyDiff !== 0 && stockId) {
+          const { data: stItem, error: stFetchErr } = await supabase.from('stock_items').select('quantity').eq('id', stockId).single();
+          if (stFetchErr) {
+            showToast('Failed to verify stock in database: ' + stFetchErr.message, 'danger');
+            return;
           }
-          try {
-            const rawStocks = localStorage.getItem('inv_stocks_data');
-            if (rawStocks) {
-              let sArr = JSON.parse(rawStocks);
-              const sIdx = sArr.findIndex(s => (stockId && String(s.id) === String(stockId)) || (prodName && s.name === prodName));
-              if (sIdx !== -1) {
-                sArr[sIdx].stocks = Math.max(0, (Number(sArr[sIdx].stocks) || 0) - qtyDiff);
-                localStorage.setItem('inv_stocks_data', JSON.stringify(sArr));
-              }
+          if (stItem) {
+            const updatedQuantity = Math.max(0, (Number(stItem.quantity) || 0) - qtyDiff);
+            const { error: stUpdErr } = await supabase.from('stock_items').update({ quantity: updatedQuantity }).eq('id', stockId);
+            if (stUpdErr) {
+              showToast('Failed to update stock in database: ' + stUpdErr.message, 'danger');
+              return;
             }
-          } catch(err) {}
+          }
         }
 
         // 2. Update Supabase transactions & transaction_items
-        try {
-          await supabase.from('transactions').update({
-            subtotal: subtotalVal,
-            discount: discountVal,
-            total: totalVal,
-            payment_status: statusVal,
-            notes: finalNotes
-          }).eq('id', id);
+        const { error: txnUpdErr } = await supabase.from('transactions').update({
+          subtotal: subtotalVal,
+          discount: discountVal,
+          total: totalVal,
+          payment_status: statusVal,
+          notes: finalNotes
+        }).eq('id', id);
 
-          if (itemId) {
-            await supabase.from('transaction_items').update({
-              product_name: prodName,
-              quantity: newQty,
-              unit_price: unitPrice,
-              item_discount: discountVal
-            }).eq('id', itemId);
+        if (txnUpdErr) {
+          showToast('Failed to update transaction in database: ' + txnUpdErr.message, 'danger');
+          return;
+        }
+
+        if (itemId) {
+          const { error: itemUpdErr } = await supabase.from('transaction_items').update({
+            product_name: prodName,
+            quantity: newQty,
+            unit_price: unitPrice,
+            item_discount: discountVal
+          }).eq('id', itemId);
+          if (itemUpdErr) {
+            console.warn('Supabase transaction_item update warning:', itemUpdErr.message);
           }
-        } catch(err) { console.warn('Supabase transaction update error:', err); }
+        }
 
-        // 3. Update localStorage inv_transactions
-        try {
-          const rawTxns = localStorage.getItem('inv_transactions');
-          if (rawTxns) {
-            let tArr = JSON.parse(rawTxns);
-            const tIdx = tArr.findIndex(t => String(t.id) === String(id) || (t.supabaseId && String(t.supabaseId) === String(id)) || (record.ref && t.ref === record.ref));
-            if (tIdx !== -1) {
-              tArr[tIdx].productName = prodName;
-              tArr[tIdx].qty = newQty;
-              tArr[tIdx].price = unitPrice;
-              tArr[tIdx].subtotal = subtotalVal;
-              tArr[tIdx].discount = discountVal;
-              tArr[tIdx].total = totalVal;
-              tArr[tIdx].paymentStatus = statusVal;
-              tArr[tIdx].customer = customerVal;
-              tArr[tIdx].soldTo = customerVal;
-              tArr[tIdx].date = dateVal;
-              localStorage.setItem('inv_transactions', JSON.stringify(tArr));
-            }
-          }
-        } catch(err) {}
-
-        renderGlobalSidebarStocks('sidebarStocksList');
-        showToast('Checkout transaction updated successfully!', 'success');
+        await loadGlobalStocksFromSupabase('sidebarStocksList');
+        showToast('Checkout transaction updated in database!', 'success');
       } else {
         // Expense edit
-        try {
-          await supabase.from('expenses').update({
-            title: prodName,
-            amount: totalVal,
-            expense_date: dateVal,
-            description: notesVal
-          }).eq('id', id);
-        } catch(err) { console.warn('Supabase expense update error:', err); }
+        const { error: expUpdErr } = await supabase.from('expenses').update({
+          title: prodName,
+          amount: totalVal,
+          expense_date: dateVal,
+          description: notesVal
+        }).eq('id', id);
 
-        try {
-          const rawExp = localStorage.getItem('inv_expenses_data');
-          if (rawExp) {
-            let eArr = JSON.parse(rawExp);
-            const eIdx = eArr.findIndex(e => String(e.id) === String(id));
-            if (eIdx !== -1) {
-              eArr[eIdx].title = prodName;
-              eArr[eIdx].amount = totalVal;
-              eArr[eIdx].date = dateVal;
-              eArr[eIdx].description = notesVal;
-              localStorage.setItem('inv_expenses_data', JSON.stringify(eArr));
-            }
-          }
-        } catch(err) {}
+        if (expUpdErr) {
+          showToast('Failed to update expense in database: ' + expUpdErr.message, 'danger');
+          return;
+        }
 
-        showToast('Expense updated successfully!', 'success');
+        showToast('Expense updated in database!', 'success');
       }
 
       closeEditModal();
@@ -847,271 +758,183 @@ const initTransactions = async () => {
 
     if (!confirmed) return;
 
-    // 1. Mark as permanently deleted in persistent registry
-    markRecordDeleted(record);
+    // 1. Delete from Supabase FIRST and await confirmation so refresh never brings it back
+    try {
+      const isUUID = (id) => typeof id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+      const targetId = record._raw?.id || (isUUID(record.id) ? record.id : null);
+      const refVal = record.ref || record.reference_no || record._raw?.reference_no;
 
-    // 2. Remove from local transactions / expenses immediately
-    if (isSale) {
-      try {
-        const rawTxns = localStorage.getItem('inv_transactions');
-        if (rawTxns) {
-          let txnsArr = JSON.parse(rawTxns);
-          txnsArr = txnsArr.filter(t => 
-            String(t.id) !== String(record.id) &&
-            (!t.supabaseId || String(t.supabaseId) !== String(record.id)) &&
-            (!record.ref || t.ref !== record.ref) &&
-            (!record._raw?.id || String(t.id) !== String(record._raw.id)) &&
-            (!record._raw?.id || !t.supabaseId || String(t.supabaseId) !== String(record._raw.id))
-          );
-          localStorage.setItem('inv_transactions', JSON.stringify(txnsArr));
+      if (isSale) {
+        let txnUUID = isUUID(targetId) ? targetId : null;
+        if (!txnUUID && refVal) {
+          const { data: foundRemote } = await supabase
+            .from('transactions')
+            .select('id')
+            .eq('reference_no', refVal)
+            .maybeSingle();
+          if (foundRemote && isUUID(foundRemote.id)) {
+            txnUUID = foundRemote.id;
+          }
         }
-      } catch (e) {}
 
-      // 3. Restore stock in local storage
-      const items = Array.isArray(record.items) && record.items.length > 0
-        ? record.items
-        : (record._raw?.transaction_items || []);
+        let itemsToRestore = Array.isArray(record.items) && record.items.length > 0
+          ? [...record.items]
+          : (record._raw?.transaction_items ? [...record._raw.transaction_items] : []);
 
-      try {
-        const rawStocks = localStorage.getItem('inv_stocks_data');
-        if (rawStocks) {
-          let stocksArr = JSON.parse(rawStocks);
-          let restored = false;
+        if (itemsToRestore.length === 0 && txnUUID) {
+          const { data: remoteItems } = await supabase
+            .from('transaction_items')
+            .select('*')
+            .eq('transaction_id', txnUUID);
+          if (Array.isArray(remoteItems) && remoteItems.length > 0) {
+            itemsToRestore = remoteItems;
+          }
+        }
 
-          if (items.length > 0) {
-            items.forEach(it => {
-              const qty = Number(it.quantity) || 0;
-              const stockId = it.stock_item_id;
-              const pName = it.product_name;
-              const sIdx = stocksArr.findIndex(s => 
-                (stockId && String(s.id) === String(stockId)) || 
-                (pName && s.name && s.name.trim().toLowerCase() === pName.trim().toLowerCase())
-              );
-              if (sIdx !== -1 && qty > 0) {
-                stocksArr[sIdx].stocks = Math.max(0, (Number(stocksArr[sIdx].stocks) || 0) + qty);
-                stocksArr[sIdx].updatedAt = new Date().toISOString();
-                restored = true;
-              }
+        if (itemsToRestore.length === 0 && record.description && Number(record.stocksOut) > 0) {
+          const match = record.description.match(/^(.*?)(?:\s*[×x]\s*(\d+))?$/i);
+          if (match) {
+            itemsToRestore.push({
+              product_name: match[1].trim(),
+              quantity: parseInt(match[2]) || Number(record.stocksOut) || 0
             });
-          } else if (record.description && Number(record.stocksOut) > 0) {
-            const match = record.description.match(/^(.*?)(?:\s*[×x]\s*(\d+))?$/i);
-            if (match) {
-              const pName = match[1].trim();
-              const qty = parseInt(match[2]) || Number(record.stocksOut) || 0;
-              const sIdx = stocksArr.findIndex(s => s.name && s.name.trim().toLowerCase() === pName.toLowerCase());
-              if (sIdx !== -1 && qty > 0) {
-                stocksArr[sIdx].stocks = Math.max(0, (Number(stocksArr[sIdx].stocks) || 0) + qty);
-                stocksArr[sIdx].updatedAt = new Date().toISOString();
-                restored = true;
-              }
-            }
-          }
-
-          if (restored) {
-            localStorage.setItem('inv_stocks_data', JSON.stringify(stocksArr));
           }
         }
-      } catch (e) {
-        console.warn('Error restoring local stock:', e);
-      }
 
-      renderGlobalSidebarStocks('sidebarStocksList');
-      renderGlobalSidebarStocks('sidebarStocksList');
-      showToast('Checkout deleted and stock restored!', 'danger');
-    } else {
-      // Expense delete
-      try {
-        const rawExp = localStorage.getItem('inv_expenses_data');
-        if (rawExp) {
-          let expArr = JSON.parse(rawExp);
-          expArr = expArr.filter(e => String(e.id) !== String(record.id) && (!record.ref || e.ref !== record.ref));
-          localStorage.setItem('inv_expenses_data', JSON.stringify(expArr));
-        }
-      } catch (e) {}
-
-      showToast('Expense record deleted!', 'danger');
-    }
-
-    // 4. Update memory state and table UI instantly
-    allRecords = allRecords.filter(r => 
-      String(r.id) !== String(record.id) &&
-      (!record.ref || r.ref !== record.ref) &&
-      (!record._raw?.id || String(r.id) !== String(record._raw.id))
-    );
-    updateSummaryCards();
-    renderTable();
-
-    // 5. Non-blocking background sync to Supabase
-    (async () => {
-      try {
-        const isUUID = (id) => typeof id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
-        const targetId = record._raw?.id || (isUUID(record.id) ? record.id : null);
-        const refVal = record.ref || record.reference_no || record._raw?.reference_no;
-
-        if (isSale) {
-          let txnUUID = isUUID(targetId) ? targetId : null;
-          if (!txnUUID && refVal) {
-            try {
-              const { data: foundRemote } = await supabase
-                .from('transactions')
-                .select('id')
-                .eq('reference_no', refVal)
-                .maybeSingle();
-              if (foundRemote && isUUID(foundRemote.id)) {
-                txnUUID = foundRemote.id;
-              }
-            } catch(e) {}
+        // Delete line items first so trg_adjust_stock_on_sale restores stock for linked items once
+        const triggerRestoredIds = new Set();
+        if (txnUUID) {
+          const { data: deletedItems, error: delItemsErr } = await supabase
+            .from('transaction_items')
+            .delete()
+            .eq('transaction_id', txnUUID)
+            .select('id, stock_item_id');
+          if (delItemsErr) {
+            showToast('Failed to delete transaction items in database: ' + delItemsErr.message, 'danger');
+            return;
           }
-
-          let itemsToRestore = Array.isArray(record.items) && record.items.length > 0
-            ? [...record.items]
-            : (record._raw?.transaction_items ? [...record._raw.transaction_items] : []);
-
-          // If itemsToRestore is empty, fetch line items directly from Supabase
-          if (itemsToRestore.length === 0 && txnUUID) {
-            try {
-              const { data: remoteItems } = await supabase
+          if (Array.isArray(deletedItems)) {
+            deletedItems.forEach(di => {
+              if (di.stock_item_id) triggerRestoredIds.add(di.id);
+            });
+          }
+        }
+        if (refVal) {
+          const { data: txnsByRef } = await supabase
+            .from('transactions')
+            .select('id')
+            .eq('reference_no', refVal);
+          if (Array.isArray(txnsByRef)) {
+            for (const tr of txnsByRef) {
+              if (tr.id === txnUUID) continue;
+              const { data: deletedByRef, error: delRefItemsErr } = await supabase
                 .from('transaction_items')
-                .select('*')
-                .eq('transaction_id', txnUUID);
-              if (Array.isArray(remoteItems) && remoteItems.length > 0) {
-                itemsToRestore = remoteItems;
+                .delete()
+                .eq('transaction_id', tr.id)
+                .select('id, stock_item_id');
+              if (delRefItemsErr) {
+                showToast('Failed to delete linked items in database: ' + delRefItemsErr.message, 'danger');
+                return;
               }
-            } catch(e) {}
-          }
-
-          // If still empty, only fallback-parse if stocksOut > 0 (so 0-stock balance rows never restore 1 stock)
-          if (itemsToRestore.length === 0 && record.description && Number(record.stocksOut) > 0) {
-            const match = record.description.match(/^(.*?)(?:\s*[×x]\s*(\d+))?$/i);
-            if (match) {
-              itemsToRestore.push({
-                product_name: match[1].trim(),
-                quantity: parseInt(match[2]) || Number(record.stocksOut) || 0
-              });
-            }
-          }
-
-          // Delete line items first so trg_adjust_stock_on_sale restores stock for linked items once
-          const triggerRestoredIds = new Set();
-          if (txnUUID) {
-            const { data: deletedItems } = await supabase
-              .from('transaction_items')
-              .delete()
-              .eq('transaction_id', txnUUID)
-              .select('id, stock_item_id');
-            if (Array.isArray(deletedItems)) {
-              deletedItems.forEach(di => {
-                if (di.stock_item_id) triggerRestoredIds.add(di.id);
-              });
-            }
-          }
-          if (refVal) {
-            try {
-              const { data: txnsByRef } = await supabase
-                .from('transactions')
-                .select('id')
-                .eq('reference_no', refVal);
-              if (Array.isArray(txnsByRef)) {
-                for (const tr of txnsByRef) {
-                  if (tr.id === txnUUID) continue;
-                  const { data: deletedByRef } = await supabase
-                    .from('transaction_items')
-                    .delete()
-                    .eq('transaction_id', tr.id)
-                    .select('id, stock_item_id');
-                  if (Array.isArray(deletedByRef)) {
-                    deletedByRef.forEach(di => {
-                      if (di.stock_item_id) triggerRestoredIds.add(di.id);
-                    });
-                  }
-                }
-              }
-            } catch(e) {}
-          }
-
-          // Only manually restore stock for items NOT already restored by the DB trigger
-          for (const it of itemsToRestore) {
-            if (it.id && triggerRestoredIds.has(it.id)) continue;
-            if (it.stock_item_id && triggerRestoredIds.size > 0) continue;
-
-            const qty = Number(it.quantity) || 0;
-            if (qty <= 0) continue;
-            let stockId = it.stock_item_id && isUUID(it.stock_item_id) ? it.stock_item_id : null;
-            let currentStock = null;
-
-            if (stockId) {
-              try {
-                const { data: stData } = await supabase
-                  .from('stock_items')
-                  .select('id, quantity')
-                  .eq('id', stockId)
-                  .maybeSingle();
-                if (stData) currentStock = stData;
-              } catch(e) {}
-            }
-
-            if (!currentStock && it.product_name) {
-              const cleanProdName = it.product_name.replace(/\s*\((Downpayment|Remaining Balance)\)\s*$/i, '').trim();
-              try {
-                const { data: stFound } = await supabase
-                  .from('stock_items')
-                  .select('id, quantity')
-                  .eq('name', cleanProdName)
-                  .maybeSingle();
-                if (stFound) currentStock = stFound;
-              } catch(e) {}
-            }
-
-            if (currentStock) {
-              try {
-                const restoredQty = (Number(currentStock.quantity) || 0) + qty;
-                await supabase
-                  .from('stock_items')
-                  .update({ quantity: restoredQty, updated_at: new Date().toISOString() })
-                  .eq('id', currentStock.id);
-              } catch(e) {
-                console.warn('Error restoring stock quantity in Supabase:', e);
+              if (Array.isArray(deletedByRef)) {
+                deletedByRef.forEach(di => {
+                  if (di.stock_item_id) triggerRestoredIds.add(di.id);
+                });
               }
             }
           }
+        }
 
-          // Delete parent transaction row(s) from Supabase
-          if (txnUUID) {
-            const { error: delErr } = await supabase.from('transactions').delete().eq('id', txnUUID);
-            if (delErr) console.warn('Supabase delete transaction error by id:', delErr);
+        // Only manually restore stock for items NOT already restored by the DB trigger
+        for (const it of itemsToRestore) {
+          if (it.id && triggerRestoredIds.has(it.id)) continue;
+          if (it.stock_item_id && triggerRestoredIds.size > 0) continue;
+
+          const qty = Number(it.quantity) || 0;
+          if (qty <= 0) continue;
+          let stockId = it.stock_item_id && isUUID(it.stock_item_id) ? it.stock_item_id : null;
+          let currentStock = null;
+
+          if (stockId) {
+            const { data: stData } = await supabase
+              .from('stock_items')
+              .select('id, quantity')
+              .eq('id', stockId)
+              .maybeSingle();
+            if (stData) currentStock = stData;
           }
-          if (refVal) {
-            await supabase.from('transactions').delete().eq('reference_no', refVal);
+
+          if (!currentStock && it.product_name) {
+            const cleanProdName = it.product_name.replace(/\s*\((Downpayment|Remaining Balance)\)\s*$/i, '').trim();
+            const { data: stFound } = await supabase
+              .from('stock_items')
+              .select('id, quantity')
+              .eq('name', cleanProdName)
+              .maybeSingle();
+            if (stFound) currentStock = stFound;
+          }
+
+          if (currentStock) {
+            const restoredQty = (Number(currentStock.quantity) || 0) + qty;
+            await supabase
+              .from('stock_items')
+              .update({ quantity: restoredQty, updated_at: new Date().toISOString() })
+              .eq('id', currentStock.id);
+          }
+        }
+
+        // Delete parent transaction row(s) from Supabase
+        if (txnUUID) {
+          const { error: delErr } = await supabase.from('transactions').delete().eq('id', txnUUID);
+          if (delErr) {
+            showToast('Failed to delete transaction in database: ' + delErr.message, 'danger');
+            return;
+          }
+        }
+        if (refVal) {
+          const { error: delRefErr } = await supabase.from('transactions').delete().eq('reference_no', refVal);
+          if (delRefErr) {
+            showToast('Failed to delete transaction by reference: ' + delRefErr.message, 'danger');
+            return;
+          }
+        }
+
+        showToast('Checkout deleted from database and stock restored!', 'success');
+      } else {
+        // Expense delete in Supabase
+        let expUUID = isUUID(targetId) ? targetId : null;
+        if (!expUUID && record.description) {
+          const { data: foundExp } = await supabase
+            .from('expenses')
+            .select('id')
+            .eq('title', record.description)
+            .limit(1)
+            .maybeSingle();
+          if (foundExp && isUUID(foundExp.id)) {
+            expUUID = foundExp.id;
+          }
+        }
+        if (expUUID) {
+          const { error: expErr } = await supabase.from('expenses').delete().eq('id', expUUID);
+          if (expErr) {
+            showToast('Failed to delete expense in database: ' + expErr.message, 'danger');
+            return;
           }
         } else {
-          let expUUID = isUUID(targetId) ? targetId : null;
-          if (!expUUID && record.description) {
-            try {
-              const { data: foundExp } = await supabase
-                .from('expenses')
-                .select('id')
-                .eq('title', record.description)
-                .maybeSingle();
-              if (foundExp && isUUID(foundExp.id)) {
-                expUUID = foundExp.id;
-              }
-            } catch(e) {}
-          }
-          if (expUUID) {
-            const { error: expErr } = await supabase.from('expenses').delete().eq('id', expUUID);
-            if (expErr) console.warn('Supabase delete expense error by id:', expErr);
-          } else if (record.description) {
-            await supabase.from('expenses').delete().eq('title', record.description);
-          }
+          showToast('Could not locate expense ID in database.', 'danger');
+          return;
         }
-      } catch (e) {
-        console.warn('Background Supabase delete error:', e);
-      } finally {
-        // After Supabase confirms the delete, reload fresh data from DB for consistency
-        await loadGlobalStocksFromSupabase('sidebarStocksList');
-        await loadAllTransactions();
+
+        showToast('Expense deleted from database!', 'success');
       }
-    })();
+
+      // 2. Refresh live data strictly from Supabase
+      await loadGlobalStocksFromSupabase('sidebarStocksList');
+      await loadAllTransactions();
+    } catch (e) {
+      console.warn('Supabase delete error:', e);
+      showToast('Error deleting record from database.', 'danger');
+    }
   }
 
   // ── EXPORT CSV ────────────────────────────────────────────────────────────

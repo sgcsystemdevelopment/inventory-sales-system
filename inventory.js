@@ -141,12 +141,15 @@ const initInventory = async () => {
   const showToast = (message, type = 'success') => {
     clearTimeout(toastTimer);
     toastMsg.textContent = message;
-    toastNotice.className = `toast-notice show ${type}`;
+    toastNotice.style.display = 'flex';
+    toastNotice.className = `toast-notice ${type}`;
     toastIcon.className = type === 'success' 
       ? 'fa-solid fa-circle-check' 
       : type === 'danger' 
         ? 'fa-solid fa-triangle-exclamation' 
         : 'fa-solid fa-circle-info';
+    void toastNotice.offsetWidth;
+    toastNotice.classList.add('show');
 
     toastTimer = setTimeout(() => {
       toastNotice.classList.remove('show');
@@ -181,17 +184,6 @@ const initInventory = async () => {
 
   let inMemoryStocks = [];
 
-  const getLocalStocks = () => {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return [];
-    try {
-      const parsed = JSON.parse(raw);
-      return Array.isArray(parsed) ? parsed : [];
-    } catch (e) {
-      return [];
-    }
-  };
-
   const syncLocal = (stocks) => {
     inMemoryStocks = stocks;
     localStorage.setItem(STORAGE_KEY, JSON.stringify(stocks));
@@ -200,7 +192,7 @@ const initInventory = async () => {
     renderSidebarStocks();
   };
 
-  // Load from Supabase with fallback to localStorage
+  // Load strictly from Supabase (no stale localStorage resurrection on empty/error)
   const loadStocks = async () => {
     try {
       const { data, error } = await supabase
@@ -208,7 +200,13 @@ const initInventory = async () => {
         .select('*')
         .order('created_at', { ascending: false });
 
-      if (!error && Array.isArray(data)) {
+      if (error) {
+        console.warn('Supabase stock fetch error:', error.message);
+        showToast('Failed to load inventory from database: ' + error.message, 'danger');
+        return;
+      }
+
+      if (Array.isArray(data)) {
         const mapped = data.map(item => ({
           id: item.id,
           date: item.date_added || item.created_at,
@@ -223,15 +221,12 @@ const initInventory = async () => {
         return;
       }
     } catch (err) {
-      console.warn('Supabase fetch bypassed, using local cached stocks:', err);
+      console.warn('Supabase stock fetch exception:', err);
+      showToast('Database connection error loading inventory.', 'danger');
     }
-
-    // Fallback if Supabase table is empty or offline
-    const local = getLocalStocks();
-    syncLocal(local);
   };
 
-  const getStocks = () => inMemoryStocks.length ? inMemoryStocks : getLocalStocks();
+  const getStocks = () => inMemoryStocks;
 
   // ── GENERATE BATCH NUMBER ────────────────────────────────────────────────
   const generateBatchCode = () => {
@@ -511,77 +506,47 @@ const initInventory = async () => {
     const stocks = [...getStocks()];
 
     if (targetId) {
-      // 1. Local update
-      const idx = stocks.findIndex(s => String(s.id) === String(targetId));
-      if (idx !== -1) {
-        stocks[idx] = {
-          ...stocks[idx],
-          date: dateVal,
+      // Update strictly in Supabase
+      const { error } = await supabase
+        .from('stock_items')
+        .update({
           batch: batchVal,
           name: nameVal,
-          stocks: qtyVal,
-          price: priceVal,
-          updatedAt: new Date().toISOString()
-        };
-        syncLocal(stocks);
-        showToast(`Stock batch ${batchVal} updated!`);
+          quantity: qtyVal,
+          unit_price: priceVal,
+          date_added: new Date(dateVal).toISOString()
+        })
+        .eq('id', targetId);
+
+      if (error) {
+        showToast('Failed to update stock in database: ' + error.message, 'danger');
+        return;
       }
 
-      // 2. Supabase update
-      try {
-        await supabase
-          .from('stock_items')
-          .update({
-            batch: batchVal,
-            name: nameVal,
-            quantity: qtyVal,
-            unit_price: priceVal,
-            date_added: new Date(dateVal).toISOString()
-          })
-          .eq('id', targetId);
-      } catch (err) {
-        console.warn('Supabase stock update fallback:', err);
-      }
-
+      showToast(`Stock batch ${batchVal} updated in database!`);
     } else {
-      // 1. Add locally
-      const tempId = 'stk_' + Date.now();
-      const newStock = {
-        id: tempId,
-        date: dateVal,
-        batch: batchVal,
-        name: nameVal,
-        stocks: qtyVal,
-        price: priceVal,
-        createdAt: new Date().toISOString()
-      };
-      stocks.unshift(newStock);
-      syncLocal(stocks);
-      showToast(`Stock "${nameVal}" added!`);
+      // Add strictly in Supabase
+      const { error } = await supabase
+        .from('stock_items')
+        .insert([{
+          batch: batchVal,
+          name: nameVal,
+          quantity: qtyVal,
+          unit_price: priceVal,
+          date_added: new Date(dateVal).toISOString()
+        }])
+        .select();
 
-      // 2. Add to Supabase
-      try {
-        const { data: inserted } = await supabase
-          .from('stock_items')
-          .insert([{
-            batch: batchVal,
-            name: nameVal,
-            quantity: qtyVal,
-            unit_price: priceVal,
-            date_added: new Date(dateVal).toISOString()
-          }])
-          .select();
-
-        if (inserted && inserted[0]) {
-          newStock.id = inserted[0].id;
-          syncLocal(stocks);
-        }
-      } catch (err) {
-        console.warn('Supabase stock insert fallback:', err);
+      if (error) {
+        showToast('Failed to add stock to database: ' + error.message, 'danger');
+        return;
       }
+
+      showToast(`Stock "${nameVal}" added to database!`);
     }
 
     closeStockModal();
+    await loadStocks();
   });
 
   // ── GLOBAL ACTION HANDLERS (EDIT / DELETE / RESTOCK) ─────────────────────
@@ -667,33 +632,34 @@ const initInventory = async () => {
     });
 
     if (confirmed) {
-      const updated = stocks.filter(s => String(s.id) !== String(id));
-      syncLocal(updated);
-      showToast(`Stock item "${found.name}" removed from inventory.`, 'danger');
-
       try {
         const isUUID = (val) => typeof val === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val);
+        let delError = null;
         if (isUUID(id)) {
           await supabase.from('restock_history').delete().eq('stock_item_id', id);
           await supabase.from('transaction_items').update({ stock_item_id: null }).eq('stock_item_id', id);
           const { error } = await supabase.from('stock_items').delete().eq('id', id);
-          if (error) console.warn('Supabase stock delete error:', error);
+          delError = error;
         } else {
           let q = supabase.from('stock_items').select('id').eq('name', found.name);
           if (found.batch) q = q.eq('batch', found.batch);
-          const { data: remoteStock } = await q.maybeSingle();
+          const { data: remoteStock } = await q.limit(1).maybeSingle();
           if (remoteStock && isUUID(remoteStock.id)) {
             await supabase.from('restock_history').delete().eq('stock_item_id', remoteStock.id);
             await supabase.from('transaction_items').update({ stock_item_id: null }).eq('stock_item_id', remoteStock.id);
-            await supabase.from('stock_items').delete().eq('id', remoteStock.id);
-          } else {
-            let delQ = supabase.from('stock_items').delete().eq('name', found.name);
-            if (found.batch) delQ = delQ.eq('batch', found.batch);
-            await delQ;
+            const { error } = await supabase.from('stock_items').delete().eq('id', remoteStock.id);
+            delError = error;
           }
         }
+        if (delError) {
+          showToast('Failed to delete stock item from database: ' + delError.message, 'danger');
+          return;
+        }
+        showToast(`Stock item "${found.name}" deleted from database.`, 'success');
+        await loadStocks();
       } catch (err) {
-        console.warn('Supabase stock delete fallback:', err);
+        console.warn('Supabase stock delete error:', err);
+        showToast('Error deleting stock item from database.', 'danger');
       }
     }
   };
@@ -727,23 +693,20 @@ const initInventory = async () => {
     const stocks = getStocks();
     const found = stocks.find(s => String(s.id) === String(id));
     if (found) {
-      found.stocks = (Number(found.stocks) || 0) + toAdd;
-      found.updatedAt = new Date().toISOString();
-      syncLocal(stocks);
-      showToast(`Added +${toAdd} units to ${found.name}. Total: ${found.stocks}`);
-      closeRestockModal();
-
-      // Log to Supabase restock_history and update stock_items
-      try {
-        await supabase.from('stock_items').update({ quantity: found.stocks }).eq('id', id);
-        await supabase.from('restock_history').insert([{
-          stock_item_id: id,
-          quantity_added: toAdd,
-          notes: 'Quick restock from inventory table'
-        }]);
-      } catch (err) {
-        console.warn('Supabase restock fallback:', err);
+      const newQty = (Number(found.stocks) || 0) + toAdd;
+      const { error: updErr } = await supabase.from('stock_items').update({ quantity: newQty }).eq('id', id);
+      if (updErr) {
+        showToast('Failed to restock in database: ' + updErr.message, 'danger');
+        return;
       }
+      await supabase.from('restock_history').insert([{
+        stock_item_id: id,
+        quantity_added: toAdd,
+        notes: 'Quick restock from inventory table'
+      }]);
+      showToast(`Added +${toAdd} units to ${found.name}. Total: ${newQty}`);
+      closeRestockModal();
+      await loadStocks();
     }
   });
 
@@ -1336,6 +1299,8 @@ const initInventory = async () => {
           }
         } catch (err) {
           console.warn('Supabase checkout background sync:', err);
+        } finally {
+          await loadStocks();
         }
       })();
     }
