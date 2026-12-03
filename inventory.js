@@ -820,32 +820,19 @@ const initInventory = async () => {
     const totalLabelEl = document.getElementById('coTotalLabel');
     const totalEl = document.getElementById('coGrandTotal');
 
-    if (_payMode === 'credit') {
-      const chargeInp = document.getElementById('coChargeInput');
-      const discInp = document.getElementById('coDiscountInput');
-      const chargeAmt = Math.max(0, parseFloat(chargeInp ? chargeInp.value : 0) || 0);
-      const rawDisc = Math.max(0, parseFloat(discInp ? discInp.value : 0) || 0);
-      const discountAmt = Math.min(rawDisc, subtotal + chargeAmt);
-      const total = Math.max(0, subtotal + chargeAmt - discountAmt);
+    const chargeInp = document.getElementById('coChargeInput');
+    const discInp = document.getElementById('coDiscountInput');
+    const chargeAmt = Math.max(0, parseFloat(chargeInp ? chargeInp.value : 0) || 0);
+    const rawDisc = Math.max(0, parseFloat(discInp ? discInp.value : 0) || 0);
+    const discountAmt = Math.min(rawDisc, subtotal + chargeAmt);
+    const total = Math.max(0, subtotal + chargeAmt - discountAmt);
 
-      if (chargeRow) chargeRow.style.display = 'flex';
-      if (discountRow) discountRow.style.display = 'flex';
-      if (chargeValEl) chargeValEl.textContent = '+' + fmtPeso(chargeAmt);
-      if (discValEl) discValEl.textContent = '-' + fmtPeso(discountAmt);
-      if (totalLabelEl) totalLabelEl.textContent = 'Total (Credit)';
-      if (totalEl) totalEl.textContent = fmtPeso(total);
-    } else {
-      const discInp = document.getElementById('coDiscountInput');
-      const discVal = Math.max(0, parseFloat(discInp ? discInp.value : 0) || 0);
-      const discountAmt = Math.min(discVal, subtotal);
-      const total = Math.max(0, subtotal - discountAmt);
-
-      if (chargeRow) chargeRow.style.display = 'none';
-      if (discountRow) discountRow.style.display = 'flex';
-      if (discValEl) discValEl.textContent = '-' + fmtPeso(discountAmt);
-      if (totalLabelEl) totalLabelEl.textContent = 'Total';
-      if (totalEl) totalEl.textContent = fmtPeso(total);
-    }
+    if (chargeRow) chargeRow.style.display = 'flex';
+    if (discountRow) discountRow.style.display = 'flex';
+    if (chargeValEl) chargeValEl.textContent = '+' + fmtPeso(chargeAmt);
+    if (discValEl) discValEl.textContent = '-' + fmtPeso(discountAmt);
+    if (totalLabelEl) totalLabelEl.textContent = _payMode === 'credit' ? 'Total (Credit)' : 'Total';
+    if (totalEl) totalEl.textContent = fmtPeso(total);
   }
 
   function setPayMode(mode) {
@@ -859,7 +846,7 @@ const initInventory = async () => {
     if (payModeCredit) payModeCredit.classList.toggle('active', mode === 'credit');
 
     if (cashSection) cashSection.style.display = 'block';
-    if (creditSection) creditSection.style.display = mode === 'credit' ? 'block' : 'none';
+    if (creditSection) creditSection.style.display = 'block';
 
     updateCheckoutSummary();
   }
@@ -1224,12 +1211,13 @@ const initInventory = async () => {
       // Single transaction
       const isFullPaidCredit = isCredit && partialAmt >= total;
       const paymentStatus = isCredit ? (isFullPaidCredit ? 'paid' : 'unpaid') : 'paid';
+      const chargeText = chargeAmt > 0 ? ` (Charge: ₱${chargeAmt.toFixed(2)})` : '';
       const discText = discountAmt > 0 ? ` (Discount: ₱${discountAmt.toFixed(2)})` : '';
       const notes = isCredit
         ? (isFullPaidCredit
-            ? `Credit Sale - Paid in Full${discText}`
-            : (chargeAmt > 0 ? `Credit Sale (Charge: ₱${chargeAmt.toFixed(2)})${discText}` : `Credit Sale${discText}`)) + customerNote
-        : (discountAmt > 0 ? `Cash Sale (Discount: ₱${discountAmt.toFixed(2)})` : 'Cash Sale') + customerNote;
+            ? `Credit Sale - Paid in Full${chargeText}${discText}`
+            : `Credit Sale${chargeText}${discText}`) + customerNote
+        : `Cash Sale${chargeText}${discText}` + customerNote;
 
       const localTxnId = Date.now();
       const localRef = 'TXN-' + baseDate + '-' + Math.random().toString(36).substring(2, 8).toUpperCase();
@@ -1321,20 +1309,10 @@ const initInventory = async () => {
         const subtotal = qty * price;
         const isCredit = _payMode === 'credit';
 
-        let discountAmt = 0;
-        let chargeAmt = 0;
-        let total = subtotal;
-
-        if (isCredit) {
-          chargeAmt = Math.max(0, parseFloat(chargeInp ? chargeInp.value : 0) || 0);
-          const rawDisc = Math.max(0, parseFloat(discInp ? discInp.value : 0) || 0);
-          discountAmt = Math.min(rawDisc, subtotal + chargeAmt);
-          total = Math.max(0, subtotal + chargeAmt - discountAmt);
-        } else {
-          const rawDisc = Math.max(0, parseFloat(discInp ? discInp.value : 0) || 0);
-          discountAmt = Math.min(rawDisc, subtotal);
-          total = Math.max(0, subtotal - discountAmt);
-        }
+        const chargeAmt = Math.max(0, parseFloat(chargeInp ? chargeInp.value : 0) || 0);
+        const rawDisc = Math.max(0, parseFloat(discInp ? discInp.value : 0) || 0);
+        const discountAmt = Math.min(rawDisc, subtotal + chargeAmt);
+        const total = Math.max(0, subtotal + chargeAmt - discountAmt);
 
         // Check stock availability
         const currentStock = Number(_checkoutItem.stocks) || 0;
