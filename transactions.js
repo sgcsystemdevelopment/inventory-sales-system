@@ -44,6 +44,25 @@ const initTransactions = async () => {
   const txnDetailTitle = document.getElementById('txnDetailTitle');
   const txnDetailSubtitle = document.getElementById('txnDetailSubtitle');
   const txnDetailBody = document.getElementById('txnDetailBody');
+  const txnDetailActions = document.getElementById('txnDetailActions');
+  const btnDetailPartialPay = document.getElementById('btnDetailPartialPay');
+
+  // Unpaid Partial Payment Modal Elements
+  const unpaidPartialPayModal = document.getElementById('unpaidPartialPayModal');
+  const unpaidPartialPayOverlay = document.getElementById('unpaidPartialPayOverlay');
+  const closeUnpaidPartialBtn = document.getElementById('closeUnpaidPartialBtn');
+  const cancelUnpaidPartialBtn = document.getElementById('cancelUnpaidPartialBtn');
+  const unpaidPartialPayForm = document.getElementById('unpaidPartialPayForm');
+  const upModalRef = document.getElementById('upModalRef');
+  const upModalSoldTo = document.getElementById('upModalSoldTo');
+  const upModalDesc = document.getElementById('upModalDesc');
+  const upModalBalance = document.getElementById('upModalBalance');
+  const upDiscountInput = document.getElementById('upDiscountInput');
+  const upPaymentInput = document.getElementById('upPaymentInput');
+  const upNotesInput = document.getElementById('upNotesInput');
+  const upPreviewPaid = document.getElementById('upPreviewPaid');
+  const upPreviewBalance = document.getElementById('upPreviewBalance');
+  const confirmUnpaidPartialBtn = document.getElementById('confirmUnpaidPartialBtn');
 
   // Edit Transaction Modal Elements
   const editTxnModal = document.getElementById('editTxnModal');
@@ -231,7 +250,7 @@ const initTransactions = async () => {
       const itemDesc = items.map(it => it.product_name || 'Item').join(', ');
       let stocksOut = items.reduce((sum, it) => sum + (Number(it.quantity) || 0), 0);
       let desc = itemDesc || (t.notes ? t.notes.replace(/\|\s*Sold to:.*$/i, '').trim() : '') || 'Counter Sale';
-      if (!items.length && desc) {
+      if (!items.length && desc && !/Partial Payment|Remaining Balance/i.test(desc)) {
         const qtyMatch = desc.match(/\s*[×x]\s*(\d+)/i);
         if (qtyMatch) {
           stocksOut = parseInt(qtyMatch[1], 10) || 0;
@@ -360,8 +379,15 @@ const initTransactions = async () => {
 
     txnTableBody.innerHTML = paged.map((r, i) => {
       const tb = typeBadgeMap[r.type] || { cls: 'sale', icon: 'fa-circle', label: 'Other' };
-      const statusClass = r.status === 'paid' ? 'paid' : r.status === 'unpaid' ? 'unpaid' : r.status === 'recorded' ? 'discount' : 'paid';
+      const statusLower = String(r.status || 'paid').toLowerCase();
+      const statusClass = statusLower === 'paid' ? 'paid' : statusLower === 'unpaid' ? 'unpaid' : statusLower === 'recorded' ? 'discount' : 'paid';
       const stocksDisplay = r.type === 'sale' ? (Number(r.stocksOut) || 0).toLocaleString() : '—';
+      const canPartialPay = r.type === 'sale' && statusLower === 'unpaid' && Number(r.amount) > 0;
+      const partialPayBtn = canPartialPay
+        ? `<button type="button" class="btn-icon-action partial btn-txn-partial" data-id="${r.id}" data-ref="${r.ref}" title="Record Partial Payment">
+             <i class="fa-solid fa-hand-holding-dollar"></i>
+           </button>`
+        : '';
       return `<tr class="txn-row" data-ref="${r.ref}">
         <td><span class="type-badge ${tb.cls}"><i class="fa-solid ${tb.icon}"></i>${tb.label}</span></td>
         <td style="font-weight:600;color:var(--text-primary);">${r.soldTo || '—'}</td>
@@ -375,6 +401,7 @@ const initTransactions = async () => {
         </span></td>
         <td style="text-align:center;">
           <div class="action-btns" onclick="event.stopPropagation()">
+            ${partialPayBtn}
             <button type="button" class="btn-icon-action edit btn-txn-edit" data-id="${r.id}" data-ref="${r.ref}" title="Edit">
               <i class="fa-solid fa-pen-to-square"></i>
             </button>
@@ -424,6 +451,16 @@ const initTransactions = async () => {
     });
 
     // Action button listeners
+    txnTableBody.querySelectorAll('.btn-txn-partial').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const id = btn.dataset.id;
+        const ref = btn.dataset.ref;
+        const record = allRecords.find(r => (id && String(r.id) === String(id)) || (ref && r.ref === ref));
+        if (record) openUnpaidPartialModal(record);
+      });
+    });
+
     txnTableBody.querySelectorAll('.btn-txn-edit').forEach(btn => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -452,9 +489,14 @@ const initTransactions = async () => {
   if (txnDateTo) txnDateTo.addEventListener('change', () => { currentPage = 1; renderTable(); });
   if (txnTypeFilter) txnTypeFilter.addEventListener('change', () => { currentPage = 1; renderTable(); });
 
-  // ── DETAIL MODAL ──────────────────────────────────────────────────────────
+  // ── DETAIL MODAL & UNPAID PARTIAL PAYMENT ─────────────────────────────────
+  let _activeDetailRecord = null;
+  let _activePartialRecord = null;
+  let _isSavingPartial = false;
+
   function openDetailModal(record) {
     if (!txnDetailModal) return;
+    _activeDetailRecord = record;
     txnDetailTitle.textContent = record.type === 'expense' ? 'Expense Detail' : 'Sale Detail';
     txnDetailSubtitle.textContent = `Reference: ${record.ref}`;
 
@@ -481,12 +523,186 @@ const initTransactions = async () => {
       `<div class="txn-detail-row"><span class="txn-detail-label">${label}</span><span class="txn-detail-value">${val}</span></div>`
     ).join('');
 
+    const canPartial = record.type === 'sale' && String(record.status || '').toLowerCase() === 'unpaid' && Number(record.amount) > 0;
+    if (txnDetailActions) txnDetailActions.style.display = canPartial ? 'flex' : 'none';
+
     txnDetailModal.classList.add('active');
   }
 
   function closeDetailModal() {
     if (!txnDetailModal) return;
     txnDetailModal.classList.remove('active');
+    _activeDetailRecord = null;
+  }
+
+  if (btnDetailPartialPay) {
+    btnDetailPartialPay.addEventListener('click', () => {
+      const target = _activeDetailRecord;
+      closeDetailModal();
+      if (target) openUnpaidPartialModal(target);
+    });
+  }
+
+  function getCleanItemTitle(record) {
+    const rawItems = Array.isArray(record.items) && record.items.length > 0
+      ? record.items
+      : (record._raw?.transaction_items || []);
+    if (rawItems.length > 0 && rawItems[0].product_name) {
+      return rawItems[0].product_name
+        .replace(/\s*\((Downpayment|Remaining Balance)\)\s*$/i, '')
+        .trim();
+    }
+    const baseDesc = (record.description || 'Credit Sale')
+      .replace(/\s*[—-]\s*(Credit Sale|Partial Payment|Remaining Balance).*$/i, '')
+      .replace(/\s*\((Downpayment|Remaining Balance)\)\s*/gi, '')
+      .trim();
+    return baseDesc || 'Credit Balance';
+  }
+
+  function updateUnpaidPartialPreview() {
+    if (!_activePartialRecord) return;
+    const balance = Math.max(0, Number(_activePartialRecord.amount) || 0);
+    const rawDisc = Math.max(0, parseFloat(upDiscountInput ? upDiscountInput.value : 0) || 0);
+    const discAmt = Math.min(rawDisc, balance);
+    const maxPayable = Math.max(0, balance - discAmt);
+    const rawPay = Math.max(0, parseFloat(upPaymentInput ? upPaymentInput.value : 0) || 0);
+    const clampedPay = Math.min(rawPay, maxPayable);
+    const remaining = Math.max(0, Number((balance - clampedPay - discAmt).toFixed(2)));
+
+    if (upPreviewPaid) upPreviewPaid.textContent = currency(clampedPay);
+    if (upPreviewBalance) {
+      upPreviewBalance.textContent = remaining <= 0 ? '₱0.00 (Paid in Full)' : currency(remaining);
+      upPreviewBalance.style.color = remaining <= 0 ? '#10b981' : '#ef4444';
+    }
+  }
+
+  function openUnpaidPartialModal(record) {
+    if (!unpaidPartialPayModal || !record) return;
+    _activePartialRecord = record;
+    const balance = Math.max(0, Number(record.amount) || 0);
+    if (upModalRef) upModalRef.textContent = record.ref || '—';
+    if (upModalSoldTo) upModalSoldTo.textContent = record.soldTo || '—';
+    if (upModalDesc) upModalDesc.textContent = getCleanItemTitle(record);
+    if (upModalBalance) upModalBalance.textContent = currency(balance);
+    if (upDiscountInput) upDiscountInput.value = '';
+    if (upPaymentInput) {
+      upPaymentInput.value = '';
+      upPaymentInput.max = balance.toFixed(2);
+    }
+    if (upNotesInput) upNotesInput.value = '';
+    updateUnpaidPartialPreview();
+    unpaidPartialPayModal.classList.add('active');
+    if (upPaymentInput) setTimeout(() => upPaymentInput.focus(), 80);
+  }
+
+  function closeUnpaidPartialModal() {
+    if (!unpaidPartialPayModal) return;
+    unpaidPartialPayModal.classList.remove('active');
+    _activePartialRecord = null;
+  }
+
+  if (upDiscountInput) upDiscountInput.addEventListener('input', updateUnpaidPartialPreview);
+  if (upPaymentInput) upPaymentInput.addEventListener('input', updateUnpaidPartialPreview);
+  if (closeUnpaidPartialBtn) closeUnpaidPartialBtn.addEventListener('click', closeUnpaidPartialModal);
+  if (cancelUnpaidPartialBtn) cancelUnpaidPartialBtn.addEventListener('click', closeUnpaidPartialModal);
+  if (unpaidPartialPayOverlay) unpaidPartialPayOverlay.addEventListener('click', closeUnpaidPartialModal);
+
+  if (unpaidPartialPayForm) {
+    unpaidPartialPayForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!_activePartialRecord || _isSavingPartial) return;
+
+      const record = _activePartialRecord;
+      const balance = Math.max(0, Number(record.amount) || 0);
+      const discAmt = Math.max(0, parseFloat(upDiscountInput ? upDiscountInput.value : 0) || 0);
+      const payAmt = Math.max(0, parseFloat(upPaymentInput ? upPaymentInput.value : 0) || 0);
+
+      if (payAmt + discAmt <= 0) {
+        showToast('Enter payment amount', 'danger');
+        return;
+      }
+      if (payAmt + discAmt > balance + 0.01) {
+        showToast('Amount exceeds unpaid balance', 'danger');
+        return;
+      }
+
+      _isSavingPartial = true;
+      if (confirmUnpaidPartialBtn) confirmUnpaidPartialBtn.disabled = true;
+
+      try {
+        const settledTotal = Number(Math.min(balance, payAmt + discAmt).toFixed(2));
+        const finalDisc = Number(Math.min(discAmt, settledTotal).toFixed(2));
+        const finalPay = Number(Math.max(0, settledTotal - finalDisc).toFixed(2));
+        const remaining = Math.max(0, Number((balance - finalPay - finalDisc).toFixed(2)));
+
+        const soldToVal = record.soldTo && record.soldTo !== '—' ? record.soldTo : '';
+        const customerSuffix = soldToVal ? ` | Sold to: ${soldToVal}` : '';
+        const cleanItem = getCleanItemTitle(record);
+        const extraNote = upNotesInput ? upNotesInput.value.trim() : '';
+        const baseDate = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+        const payRef = 'TXN-' + baseDate + '-' + Math.random().toString(36).substring(2, 8).toUpperCase();
+
+        const discTag = finalDisc > 0 ? `, Discount: ₱${finalDisc.toFixed(2)}` : '';
+        const extraTag = extraNote ? ` (${extraNote})` : '';
+        const newPayNotes = `${cleanItem} — Partial Payment for ${record.ref}${extraTag} (Paid: ₱${finalPay.toFixed(2)}${discTag}, Bal: ₱${remaining.toFixed(2)})${customerSuffix}`;
+
+        // 1. Insert new Paid transaction row with NO transaction_items so stocksOut is strictly 0
+        const { data: insertedPay, error: insErr } = await supabase
+          .from('transactions')
+          .insert([{
+            reference_no: payRef,
+            type: 'sale',
+            payment_status: 'paid',
+            subtotal: Number((finalPay + finalDisc).toFixed(2)),
+            discount: finalDisc,
+            total: finalPay,
+            notes: newPayNotes
+          }])
+          .select('id')
+          .single();
+
+        if (insErr || !insertedPay) {
+          showToast('Failed to record partial payment', 'danger');
+          return;
+        }
+
+        // 2. Update the original Unpaid transaction balance (preserving its existing discount and transaction_items)
+        const origDiscount = Number(record._raw?.discount) || 0;
+        const newOrigSubtotal = Number((remaining + origDiscount).toFixed(2));
+        const newOrigStatus = remaining <= 0 ? 'paid' : 'unpaid';
+        const newOrigNotes = remaining <= 0
+          ? `${cleanItem} — Settled in Full (Last Payment: ${payRef})${customerSuffix}`
+          : `${cleanItem} — Remaining Balance (Unpaid: ₱${remaining.toFixed(2)})${customerSuffix}`;
+
+        const { data: updRows, error: updErr } = await supabase
+          .from('transactions')
+          .update({
+            subtotal: newOrigSubtotal,
+            total: remaining,
+            payment_status: newOrigStatus,
+            notes: newOrigNotes
+          })
+          .eq('id', record.id)
+          .select('id');
+
+        if (updErr || !updRows || updRows.length === 0) {
+          // Roll back inserted payment row if parent balance update could not be persisted
+          await supabase.from('transactions').delete().eq('id', insertedPay.id);
+          showToast('Failed to update unpaid balance', 'danger');
+          return;
+        }
+
+        closeUnpaidPartialModal();
+        showToast(remaining <= 0 ? 'Balance paid in full' : 'Partial payment recorded', 'success');
+        await loadAllTransactions();
+      } catch (err) {
+        console.warn('Partial payment error:', err);
+        showToast('Failed to record partial payment', 'danger');
+      } finally {
+        _isSavingPartial = false;
+        if (confirmUnpaidPartialBtn) confirmUnpaidPartialBtn.disabled = false;
+      }
+    });
   }
 
   if (closeTxnDetail) closeTxnDetail.addEventListener('click', closeDetailModal);
@@ -495,16 +711,30 @@ const initTransactions = async () => {
     if (e.key === 'Escape') {
       if (txnDetailModal && txnDetailModal.classList.contains('active')) closeDetailModal();
       if (editTxnModal && editTxnModal.classList.contains('active')) closeEditModal();
+      if (unpaidPartialPayModal && unpaidPartialPayModal.classList.contains('active')) closeUnpaidPartialModal();
     }
   });
 
   // ── EDIT & DELETE TRANSACTION ─────────────────────────────────────────────
   function openEditModal(record) {
     if (!editTxnModal) return;
+    const toDateInputVal = (rawDate) => {
+      if (!rawDate) return new Date().toISOString().slice(0, 10);
+      const s = String(rawDate);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+      const d = new Date(rawDate);
+      if (isNaN(d.getTime())) return s.slice(0, 10);
+      const pad = (n) => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    };
+
+    const origYMD = toDateInputVal(record.date);
     editTxnId.value = record.id;
     editTxnType.value = record.type;
     editTxnRef.value = record.ref || '';
-    editTxnDate.value = record.date || new Date().toISOString().slice(0, 10);
+    editTxnDate.value = origYMD;
+    editTxnDate.dataset.origDate = origYMD;
+    editTxnDate.dataset.origRawDate = record.date || '';
     editTxnStatus.value = record.status || 'paid';
 
     if (record.type === 'sale') {
@@ -525,6 +755,11 @@ const initTransactions = async () => {
 
       if (editTxnQtyGroup) editTxnQtyGroup.style.display = hasStockItems ? 'block' : 'none';
       if (editTxnPriceGroup) editTxnPriceGroup.style.display = hasStockItems ? 'block' : 'none';
+      if (editTxnQty) {
+        editTxnQty.disabled = !hasStockItems;
+        editTxnQty.min = hasStockItems ? '1' : '0';
+      }
+      if (editTxnUnitPrice) editTxnUnitPrice.disabled = !hasStockItems;
 
       editTxnItemId.value = item.id || '';
       editTxnStockId.value = item.stock_item_id || '';
@@ -532,6 +767,7 @@ const initTransactions = async () => {
       editTxnOldQty.value = itemQty;
       editTxnQty.value = itemQty;
       editTxnProductName.value = item.product_name || record.description || '';
+      editTxnProductName.dataset.origDesc = editTxnProductName.value;
       const unitP = item.unit_price != null ? Number(item.unit_price) : (itemQty > 0 ? Number(record.amount) / itemQty : Number(record.amount));
       editTxnUnitPrice.value = isNaN(unitP) ? '0.00' : unitP.toFixed(2);
       editTxnDiscount.value = Number(item.item_discount || record._raw?.discount || 0).toFixed(2);
@@ -545,6 +781,7 @@ const initTransactions = async () => {
       }
       editTxnCustomer.value = cust;
       editTxnNotes.value = rawNotes.replace(/\|\s*Sold to:.*$/i, '').trim();
+      editTxnNotes.dataset.origNotes = editTxnNotes.value;
     } else {
       editTxnModalTitle.textContent = 'Edit Expense';
       editTxnModalSubtitle.textContent = 'Update expense details';
@@ -554,10 +791,15 @@ const initTransactions = async () => {
       if (editTxnPriceGroup) editTxnPriceGroup.style.display = 'none';
       if (editTxnDiscountGroup) editTxnDiscountGroup.style.display = 'none';
       if (editTxnSoldToGroup) editTxnSoldToGroup.style.display = 'none';
+      if (editTxnQty) {
+        editTxnQty.disabled = true;
+        editTxnQty.min = '0';
+      }
+      if (editTxnUnitPrice) editTxnUnitPrice.disabled = true;
 
       editTxnItemId.value = '';
       editTxnStockId.value = '';
-      editTxnOldQty.value = '1';
+      editTxnOldQty.value = '0';
       editTxnProductName.value = record._raw?.title || record.description || '';
       editTxnTotal.value = Number(record.amount || 0).toFixed(2);
       editTxnCustomer.value = '';
@@ -591,94 +833,129 @@ const initTransactions = async () => {
   if (editTxnDiscount) editTxnDiscount.addEventListener('input', recalcSaleTotal);
 
   if (editTxnForm) {
+    let _isSavingEdit = false;
     editTxnForm.addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (_isSavingEdit) return;
+
       const id = editTxnId.value;
       const type = editTxnType.value;
       const dateVal = editTxnDate.value;
       const prodName = editTxnProductName.value.trim();
-      const totalVal = parseFloat(editTxnTotal.value) || 0;
+      const totalVal = parseFloat(editTxnTotal.value);
       const statusVal = editTxnStatus.value;
       const notesVal = editTxnNotes.value.trim();
 
-      if (type === 'sale') {
-        const oldQty = parseInt(editTxnOldQty.value) || 0;
-        const newQty = oldQty === 0 && !editTxnItemId.value ? 0 : (parseInt(editTxnQty.value) || 1);
-        const unitPrice = parseFloat(editTxnUnitPrice.value) || 0;
-        const discountVal = parseFloat(editTxnDiscount.value) || 0;
-        const customerVal = editTxnCustomer.value.trim();
-        const itemId = editTxnItemId.value;
-        const stockId = editTxnStockId.value;
-        const subtotalVal = newQty > 0 ? (newQty * unitPrice) : (totalVal + discountVal);
-        const qtyDiff = newQty - oldQty; // e.g. 5 -> 2 = -3 (return 3 to stock)
-
-        const customerSuffix = customerVal ? ` | Sold to: ${customerVal}` : '';
-        const finalNotes = (notesVal ? notesVal : 'Counter Sale') + customerSuffix;
-
-        // 1. Stock Adjustment in Supabase
-        if (qtyDiff !== 0 && stockId) {
-          const { data: stItem, error: stFetchErr } = await supabase.from('stock_items').select('quantity').eq('id', stockId).single();
-          if (stFetchErr) {
-            showToast('Failed to verify stock', 'danger');
-            return;
-          }
-          if (stItem) {
-            const updatedQuantity = Math.max(0, (Number(stItem.quantity) || 0) - qtyDiff);
-            const { error: stUpdErr } = await supabase.from('stock_items').update({ quantity: updatedQuantity }).eq('id', stockId);
-            if (stUpdErr) {
-              showToast('Failed to update stock', 'danger');
-              return;
-            }
-          }
-        }
-
-        // 2. Update Supabase transactions & transaction_items
-        const { data: updatedTxnRows, error: txnUpdErr } = await supabase.from('transactions').update({
-          subtotal: subtotalVal,
-          discount: discountVal,
-          total: totalVal,
-          payment_status: statusVal,
-          notes: finalNotes
-        }).eq('id', id).select('id');
-
-        if (txnUpdErr || !updatedTxnRows || updatedTxnRows.length === 0) {
-          showToast('Failed to update transaction', 'danger');
-          return;
-        }
-
-        if (itemId) {
-          const { error: itemUpdErr } = await supabase.from('transaction_items').update({
-            product_name: prodName,
-            quantity: newQty,
-            unit_price: unitPrice,
-            item_discount: discountVal
-          }).eq('id', itemId);
-          if (itemUpdErr) {
-            console.warn('Supabase transaction_item update warning:', itemUpdErr.message);
-          }
-        }
-
-        await loadGlobalStocksFromSupabase('sidebarStocksList');
-        showToast('Transaction updated', 'success');
-      } else {
-        // Expense edit
-        const { data: updatedExpRows, error: expUpdErr } = await supabase.from('expenses').update({
-          title: prodName,
-          amount: totalVal,
-          expense_date: dateVal,
-          description: notesVal
-        }).eq('id', id).select('id');
-
-        if (expUpdErr || !updatedExpRows || updatedExpRows.length === 0) {
-          showToast('Failed to update expense', 'danger');
-          return;
-        }
-
-        showToast('Expense updated', 'success');
+      if (!dateVal || !prodName || isNaN(totalVal) || totalVal < 0) {
+        showToast('Fill required fields', 'danger');
+        return;
       }
 
-      closeEditModal();
-      await loadAllTransactions();
+      _isSavingEdit = true;
+      if (saveEditTxnBtn) saveEditTxnBtn.disabled = true;
+
+      try {
+        if (type === 'sale') {
+          const oldQty = parseInt(editTxnOldQty.value) || 0;
+          const itemId = editTxnItemId.value;
+          const stockId = editTxnStockId.value;
+          const isZeroStockSale = oldQty === 0 && !itemId;
+          const newQty = isZeroStockSale ? 0 : Math.max(1, parseInt(editTxnQty.value) || 1);
+          const unitPrice = Math.max(0, parseFloat(editTxnUnitPrice.value) || 0);
+          const discountVal = Math.max(0, parseFloat(editTxnDiscount.value) || 0);
+          const customerVal = editTxnCustomer.value.trim();
+          const subtotalVal = newQty > 0 ? Number((newQty * unitPrice).toFixed(2)) : Number((totalVal + discountVal).toFixed(2));
+          const qtyDiff = newQty - oldQty; // e.g. 5 -> 2 = -3 (return 3 to stock)
+
+          const customerSuffix = customerVal ? ` | Sold to: ${customerVal}` : '';
+          let baseNote = notesVal;
+          if (!itemId && prodName !== (editTxnProductName.dataset.origDesc || '') && notesVal === (editTxnNotes.dataset.origNotes || '')) {
+            baseNote = prodName;
+          }
+          const finalNotes = (baseNote ? baseNote : 'Counter Sale') + customerSuffix;
+
+          // 1. Stock Adjustment in Supabase
+          if (qtyDiff !== 0 && stockId) {
+            const { data: stItem, error: stFetchErr } = await supabase.from('stock_items').select('quantity').eq('id', stockId).single();
+            if (stFetchErr) {
+              showToast('Failed to verify stock', 'danger');
+              return;
+            }
+            if (stItem) {
+              const updatedQuantity = Math.max(0, (Number(stItem.quantity) || 0) - qtyDiff);
+              const { error: stUpdErr } = await supabase.from('stock_items').update({ quantity: updatedQuantity }).eq('id', stockId);
+              if (stUpdErr) {
+                showToast('Failed to update stock', 'danger');
+                return;
+              }
+            }
+          }
+
+          // 2. Update Supabase transactions & transaction_items
+          const txnPayload = {
+            subtotal: subtotalVal,
+            discount: discountVal,
+            total: Number(totalVal.toFixed(2)),
+            payment_status: statusVal,
+            notes: finalNotes
+          };
+          if (dateVal && dateVal !== (editTxnDate.dataset.origDate || '')) {
+            const origRaw = editTxnDate.dataset.origRawDate || '';
+            const timePart = origRaw.includes('T') ? origRaw.slice(10) : 'T12:00:00.000Z';
+            txnPayload.created_at = `${dateVal}${timePart}`;
+          }
+
+          const { data: updatedTxnRows, error: txnUpdErr } = await supabase
+            .from('transactions')
+            .update(txnPayload)
+            .eq('id', id)
+            .select('id');
+
+          if (txnUpdErr || !updatedTxnRows || updatedTxnRows.length === 0) {
+            showToast('Failed to update transaction', 'danger');
+            return;
+          }
+
+          if (itemId) {
+            const { error: itemUpdErr } = await supabase.from('transaction_items').update({
+              product_name: prodName,
+              quantity: newQty,
+              unit_price: unitPrice,
+              item_discount: discountVal
+            }).eq('id', itemId);
+            if (itemUpdErr) {
+              console.warn('Supabase transaction_item update warning:', itemUpdErr.message);
+            }
+          }
+
+          await loadGlobalStocksFromSupabase('sidebarStocksList');
+          showToast('Transaction updated', 'success');
+        } else {
+          // Expense edit
+          const { data: updatedExpRows, error: expUpdErr } = await supabase.from('expenses').update({
+            title: prodName,
+            amount: Number(totalVal.toFixed(2)),
+            expense_date: dateVal,
+            description: notesVal
+          }).eq('id', id).select('id');
+
+          if (expUpdErr || !updatedExpRows || updatedExpRows.length === 0) {
+            showToast('Failed to update expense', 'danger');
+            return;
+          }
+
+          showToast('Expense updated', 'success');
+        }
+
+        closeEditModal();
+        await loadAllTransactions();
+      } catch (err) {
+        console.warn('Edit transaction error:', err);
+        showToast('Failed to update record', 'danger');
+      } finally {
+        _isSavingEdit = false;
+        if (saveEditTxnBtn) saveEditTxnBtn.disabled = false;
+      }
     });
   }
 

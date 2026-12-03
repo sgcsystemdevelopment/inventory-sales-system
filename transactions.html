@@ -168,7 +168,7 @@
                 <th>Date &amp; Time</th>
                 <th style="text-align:right;">Amount</th>
                 <th>Status</th>
-                <th style="text-align:center;width:95px;">Actions</th>
+                <th style="text-align:center;width:128px;">Actions</th>
               </tr>
             </thead>
             <tbody id="txnTableBody">
@@ -222,7 +222,7 @@
         <button class="modal-close-icon-btn" id="closeEditTxnModalBtn"><i class="fa-solid fa-xmark"></i></button>
       </div>
 
-      <form id="editTxnForm">
+      <form id="editTxnForm" novalidate>
         <input type="hidden" id="editTxnId">
         <input type="hidden" id="editTxnType">
         <input type="hidden" id="editTxnItemId">
@@ -262,7 +262,7 @@
             <label for="editTxnQty">Quantity *</label>
             <div class="form-input-wrapper">
               <i class="fa-solid fa-cubes field-icon"></i>
-              <input type="number" id="editTxnQty" min="1" step="1" value="1">
+              <input type="number" id="editTxnQty" min="0" step="1" value="1">
             </div>
           </div>
 
@@ -348,6 +348,86 @@
         <button class="modal-close-icon-btn" id="closeTxnDetailBtn"><i class="fa-solid fa-xmark"></i></button>
       </div>
       <div id="txnDetailBody" class="txn-detail-box"></div>
+      <div class="modal-btn-actions" id="txnDetailActions" style="margin-top:1.15rem;display:none;justify-content:flex-end;">
+        <button type="button" class="btn-modal-submit" id="btnDetailPartialPay" style="background:#10b981;border-color:#10b981;">
+          <i class="fa-solid fa-hand-holding-dollar"></i> Record Partial Payment
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- UNPAID TRANSACTION PARTIAL PAYMENT MODAL -->
+  <div class="stock-modal" id="unpaidPartialPayModal" role="dialog" aria-modal="true">
+    <div class="stock-modal-overlay" id="unpaidPartialPayOverlay"></div>
+    <div class="stock-modal-card" style="max-width:480px;padding:0 0 1.5rem;">
+      <div class="checkout-header-centered">
+        <h3>Record Partial Payment</h3>
+        <p>Pay unpaid balance (stored as 0 stocks out)</p>
+        <button type="button" class="modal-close-icon-btn" id="closeUnpaidPartialBtn"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <form id="unpaidPartialPayForm">
+        <div class="checkout-form-body" style="padding:1.25rem 1.5rem 0;">
+          <div style="background:var(--bg-body, #f8fafc); border:1px solid var(--border-color, #e2e8f0); border-radius:10px; padding:0.95rem 1rem; margin-bottom:1.1rem; display:grid; gap:0.4rem; font-size:0.86rem;">
+            <div style="display:flex; justify-content:space-between; gap:1rem;">
+              <span style="color:var(--text-secondary);">Reference:</span>
+              <strong id="upModalRef" style="color:var(--text-primary);">—</strong>
+            </div>
+            <div style="display:flex; justify-content:space-between; gap:1rem;">
+              <span style="color:var(--text-secondary);">Sold To:</span>
+              <span id="upModalSoldTo" style="font-weight:600; color:var(--text-primary);">—</span>
+            </div>
+            <div style="display:flex; justify-content:space-between; gap:1rem;">
+              <span style="color:var(--text-secondary);">Description:</span>
+              <span id="upModalDesc" style="font-weight:600; color:var(--text-primary); text-align:right; max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">—</span>
+            </div>
+            <div style="display:flex; justify-content:space-between; gap:1rem; padding-top:0.35rem; border-top:1px dashed var(--border-color, #e2e8f0); margin-top:0.2rem;">
+              <span style="color:var(--text-secondary); font-weight:600;">Unpaid Balance:</span>
+              <strong id="upModalBalance" style="color:#ef4444; font-size:1rem;">₱0.00</strong>
+            </div>
+          </div>
+
+          <div class="form-field" style="margin-bottom:0.9rem;">
+            <label for="upDiscountInput">Discount (₱)</label>
+            <div class="form-input-wrapper">
+              <i class="fa-solid fa-tag field-icon"></i>
+              <input type="number" id="upDiscountInput" min="0" step="0.01" placeholder="Enter discount amount (₱)">
+            </div>
+          </div>
+
+          <div class="form-field" style="margin-bottom:0.9rem;">
+            <label for="upPaymentInput">Partial Payment (₱) *</label>
+            <div class="form-input-wrapper">
+              <i class="fa-solid fa-hand-holding-dollar field-icon"></i>
+              <input type="number" id="upPaymentInput" min="0" step="0.01" placeholder="Enter payment amount (₱)" required>
+            </div>
+          </div>
+
+          <div class="form-field" style="margin-bottom:0.9rem;">
+            <label for="upNotesInput">Notes (Optional)</label>
+            <div class="form-input-wrapper">
+              <i class="fa-solid fa-align-left field-icon"></i>
+              <input type="text" id="upNotesInput" placeholder="e.g. Cash / GCash partial payment">
+            </div>
+          </div>
+
+          <div class="checkout-summary-box" style="margin-top:0.5rem;">
+            <div class="co-summary-row" style="color:#10b981; font-weight:600;">
+              <span>New Payment (Paid &bull; 0 Stocks)</span>
+              <span id="upPreviewPaid">₱0.00</span>
+            </div>
+            <div class="co-summary-row" style="color:#ef4444; font-weight:600;">
+              <span>Remaining Unpaid Balance</span>
+              <span id="upPreviewBalance">₱0.00</span>
+            </div>
+          </div>
+        </div>
+        <div class="modal-btn-actions" style="padding:0 1.5rem 0; margin-top:1.2rem;">
+          <button type="button" class="btn-modal-cancel" id="cancelUnpaidPartialBtn">Cancel</button>
+          <button type="submit" class="btn-modal-submit" id="confirmUnpaidPartialBtn">
+            <i class="fa-solid fa-check"></i> Save Payment
+          </button>
+        </div>
+      </form>
     </div>
   </div>
 
